@@ -894,65 +894,86 @@ async function moveItem(item, targetCollectionId) {
 }
 
 // ╔══ COLLECTION ACTIONS ══════════════════════════════════╗
-$('#btn-del-col').onclick = async () => {
-  const col = findCollection(state.activeId);
-  if (!col) return;
-  const ok = await confirmDialog(
-    'Delete collection?',
-    `"${col.title}" and all its items will be permanently deleted.`,
-    'Delete collection'
-  );
-  if (!ok) return;
-  try {
-    await api('DELETE', `/collections/${state.activeId}`);
-    state.collections   = state.collections.filter(c => c.id !== state.activeId);
-    state.archivedCache = state.archivedCache.filter(c => c.id !== state.activeId);
-    state.activeId = null;
-    state.items = [];
-    $('#col-view').classList.add('hidden');
-    $('#empty-view').classList.remove('hidden');
-    renderSidebar();
-    loadDueToday();
-    toast('Collection deleted');
-  } catch { toast('Could not delete', 'err'); }
-};
+// ╔══ COLLECTION ACTIONS (delegated — bulletproof) ════════╗
+// Using event delegation so handlers work even if earlier code throws.
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
 
-$('#btn-archive-col').onclick = async () => {
-  const col = findCollection(state.activeId);
-  if (!col) return;
-  const newState = !col.archived;
-  try {
-    await api('PUT', `/collections/${state.activeId}`, { archived: newState });
-    col.archived = newState;
-    if (newState) {
-      // moved from active → archived
-      state.collections = state.collections.filter(c => c.id !== state.activeId);
-      state.archivedCache.push(col);
-      // if we're currently on the "active" view, deselect
-      if (!state.showArchived) {
-        state.activeId = null;
-        state.items = [];
-        $('#col-view').classList.add('hidden');
-        $('#empty-view').classList.remove('hidden');
-      }
-      toast(`Archived "${col.title}"`);
-    } else {
-      // moved from archived → active
+  // ── Delete collection ──
+  if (btn.id === 'btn-del-col') {
+    const col = findCollection(state.activeId);
+    if (!col) return;
+    const ok = await confirmDialog(
+      'Delete collection?',
+      `"${col.title}" and all its items will be permanently deleted.`,
+      'Delete collection'
+    );
+    if (!ok) return;
+    try {
+      await api('DELETE', `/collections/${state.activeId}`);
+      state.collections   = state.collections.filter(c => c.id !== state.activeId);
       state.archivedCache = state.archivedCache.filter(c => c.id !== state.activeId);
-      state.collections.push(col);
-      if (state.showArchived) {
-        state.activeId = null;
-        state.items = [];
-        $('#col-view').classList.add('hidden');
-        $('#empty-view').classList.remove('hidden');
+      state.activeId = null;
+      state.items = [];
+      $('#col-view').classList.add('hidden');
+      $('#empty-view').classList.remove('hidden');
+      renderSidebar();
+      loadDueToday();
+      toast('Collection deleted');
+    } catch { toast('Could not delete', 'err'); }
+    return;
+  }
+
+  // ── Archive / Unarchive collection ──
+  if (btn.id === 'btn-archive-col') {
+    console.log('[archive] clicked. activeId =', state.activeId);
+    const col = findCollection(state.activeId);
+    console.log('[archive] found col =', col);
+    if (!col) { console.warn('[archive] no active collection'); return; }
+
+    const currentlyArchived = !!col.archived;
+    const newState = !currentlyArchived;
+    console.log('[archive] currentlyArchived =', currentlyArchived, '→ newState =', newState);
+
+    try {
+      const updated = await api('PUT', `/collections/${state.activeId}`, { archived: newState });
+      console.log('[archive] server response:', updated);
+      col.archived = updated.archived;
+
+      if (newState) {
+        state.collections = state.collections.filter(c => c.id !== col.id);
+        if (!state.archivedCache.find(c => c.id === col.id)) state.archivedCache.push(col);
+        if (!state.showArchived) {
+          state.activeId = null;
+          state.items = [];
+          $('#col-view').classList.add('hidden');
+          $('#empty-view').classList.remove('hidden');
+        }
+        toast(`Archived "${col.title}"`);
+      } else {
+        state.archivedCache = state.archivedCache.filter(c => c.id !== col.id);
+        if (!state.collections.find(c => c.id === col.id)) state.collections.push(col);
+        if (state.showArchived) {
+          state.activeId = null;
+          state.items = [];
+          $('#col-view').classList.add('hidden');
+          $('#empty-view').classList.remove('hidden');
+        }
+        toast(`Unarchived "${col.title}"`);
       }
-      toast(`Unarchived "${col.title}"`);
+
+      renderSidebar();
+      loadDueToday();
+      if (state.activeId) renderCollectionHeader(findCollection(state.activeId));
+      console.log('[archive] done');
+    } catch (err) {
+      console.error('[archive] failed:', err);
+      toast('Could not archive: ' + (err.message || 'unknown'), 'err');
     }
-    renderSidebar();
-    loadDueToday();
-    if (state.activeId) renderCollectionHeader(findCollection(state.activeId));
-  } catch (e) { toast('Could not archive', 'err'); }
-};
+    return;
+  }
+});
 
 // Collection title — listener bound ONCE
 {

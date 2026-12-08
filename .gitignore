@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+# дані користувача — не в git
+data/
+*.bak
+static/uploads/
+logs/
