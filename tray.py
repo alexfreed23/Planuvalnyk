@@ -1,156 +1,400 @@
 # -*- coding: utf-8 -*-
 """
-OHoLex Tray Launcher — with proper error logging.
+OHoLex — запуск у треї.
+
+    pythonw tray.py          сервер + іконка в треї + вікно програми
+    pythonw tray.py --tray   лише сервер і трей, без вікна (так запускається з автозапуску)
+
+Друга копія не стартує: якщо OHoLex уже працює, просто відкривається його вікно.
 """
-import os, sys, threading, time, webbrowser, logging, traceback, io
+import io
+import json
+import logging
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
 from pathlib import Path
 
-BASE_DIR = Path(__file__).parent.resolve()
-os.chdir(BASE_DIR)
-sys.path.insert(0, str(BASE_DIR))
+from paths import (APP_ID, APP_NAME, APP_VERSION, CODE_DIR, DATA_DIR, FROZEN,
+                   LOGS_DIR, RESOURCE_DIR, SERVER_FILE)
 
-LOG_DIR = BASE_DIR / "logs"
-LOG_DIR.mkdir(exist_ok=True)
+SETTINGS_FILE = DATA_DIR / "settings.json"
 
-# Set up logging FIRST, before any import can fail
+if not FROZEN:
+    os.chdir(CODE_DIR)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s  %(levelname)-7s %(message)s",
-    handlers=[logging.FileHandler(LOG_DIR / "tray.log", encoding="utf-8")],
+    handlers=[logging.FileHandler(LOGS_DIR / "tray.log", encoding="utf-8")],
 )
 log = logging.getLogger("tray")
 
-# Redirect stderr to log so pythonw doesn't swallow tracebacks
+
 class _LogWriter(io.TextIOBase):
-    def __init__(self, level=logging.ERROR):
+    """pythonw / віконна збірка не мають консолі — усе з stdout/stderr іде в журнал."""
+    def __init__(self, level):
         self.level = level
         self._buf = ""
+
     def write(self, msg):
-        if not msg: return 0
+        if not msg:
+            return 0
         self._buf += msg
         while "\n" in self._buf:
             line, self._buf = self._buf.split("\n", 1)
             if line.strip():
-                log.log(self.level, "[stderr] %s", line)
+                log.log(self.level, "[std] %s", line)
         return len(msg)
-    def flush(self): pass
 
-sys.stderr = _LogWriter(logging.ERROR)
-sys.stdout = _LogWriter(logging.INFO)
+    def flush(self):
+        pass
 
-# Imports that could fail
-try:
-    from PIL import Image, ImageDraw
-    import pystray
-    import uvicorn
-    log.info("Imports OK: pystray, pillow, uvicorn")
-except Exception:
-    log.exception("Failed to import dependencies")
-    raise
+    def isatty(self):
+        return False
+
 
 HOST = "127.0.0.1"
-PORT = 8000
-URL  = f"http://{HOST}:{PORT}"
+PREFERRED_PORT = 8000
+# сталі запасні порти: тема й налаштування в браузері прив'язані до адреси й не губляться
+FALLBACK_PORTS = tuple(range(51800, 51810))
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 _server = None
 _server_thread = None
 _server_error = None
+_port = PREFERRED_PORT
+_icon = None
 
+
+def url() -> str:
+    return f"http://{HOST}:{_port}"
+
+
+# ── Одна копія ───────────────────────────────────────────────────────────────
+def is_our_server(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://{HOST}:{port}/api/health", timeout=1.5) as r:
+            return json.loads(r.read().decode("utf-8")).get("app") == APP_ID
+    except Exception:
+        return False
+
+
+def running_instance_port():
+    ports = []
+    try:
+        ports.append(int(json.loads(SERVER_FILE.read_text(encoding="utf-8"))["port"]))
+    except Exception:
+        pass
+    ports += [PREFERRED_PORT, *FALLBACK_PORTS]
+    for p in dict.fromkeys(ports):
+        if not port_free(p) and is_our_server(p):
+            return p
+    return None
+
+
+def port_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind((HOST, port))
+            return True
+        except OSError:
+            return False
+
+
+def pick_port() -> int:
+    for p in (PREFERRED_PORT, *FALLBACK_PORTS):
+        if port_free(p):
+            return p
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((HOST, 0))
+        return s.getsockname()[1]
+
+
+# ── Сервер ───────────────────────────────────────────────────────────────────
 def _run_server():
     global _server, _server_error
     try:
-        log.info("Importing main.app ...")
+        import uvicorn
         from main import app
-        log.info("main.app imported. Building uvicorn Config ...")
-        config = uvicorn.Config(
-            app, host=HOST, port=PORT,
-            log_level="warning", access_log=False, use_colors=False,
-        )
+        config = uvicorn.Config(app, host=HOST, port=_port, log_level="warning",
+                                access_log=False, use_colors=False, log_config=None)
         _server = uvicorn.Server(config)
         _server.install_signal_handlers = lambda: None
-        log.info("Uvicorn Server created. Calling run() ...")
         _server.run()
-        log.info("Uvicorn run() returned normally.")
-    except SystemExit as e:
-        log.error("Server exited via SystemExit: %s", e)
-        _server_error = f"Server exited: {e}"
-    except Exception as e:
-        log.exception("SERVER CRASHED")
+        log.info("Сервер зупинено.")
+    except BaseException as e:      # SystemExit від uvicorn при зайнятому порту теж ловимо
+        log.exception("СЕРВЕР ВПАВ")
         _server_error = f"{type(e).__name__}: {e}"
 
-def start_server():
-    global _server_thread
-    log.info("Starting server on %s", URL)
+
+def start_server() -> bool:
+    global _server_thread, _port, _server_error
+    _server_error = None
+    _port = pick_port()
+    log.info("Запуск сервера на %s", url())
     _server_thread = threading.Thread(target=_run_server, daemon=True, name="uvicorn")
     _server_thread.start()
-    import socket
     for i in range(300):
         if not _server_thread.is_alive():
-            log.error("Server thread died. Error: %s", _server_error or "(unknown)")
+            log.error("Сервер не запустився: %s", _server_error or "(невідомо)")
             return False
-        try:
-            with socket.create_connection((HOST, PORT), timeout=0.2):
-                log.info("Server ready after %.1fs.", i * 0.1)
-                return True
-        except (ConnectionRefusedError, OSError):
-            time.sleep(0.1)
-    log.warning("Server did not become ready within 30s.")
+        if is_our_server(_port):
+            log.info("Сервер готовий за %.1f с.", i * 0.1)
+            try:
+                SERVER_FILE.write_text(json.dumps({"port": _port, "pid": os.getpid()}), encoding="utf-8")
+            except OSError:
+                pass
+            return True
+        time.sleep(0.1)
+    log.warning("Сервер не відповів за 30 с.")
     return False
+
 
 def stop_server():
     global _server
     if _server is not None:
-        log.info("Stopping server ...")
+        log.info("Зупинка сервера ...")
         _server.should_exit = True
         if _server_thread is not None:
             _server_thread.join(timeout=5)
         _server = None
 
+
+# ── Вікно: окреме вікно Edge/Chrome без вкладок, інакше — звичайний браузер ──
+def app_browser():
+    cands = []
+    for env in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        base = os.environ.get(env)
+        if base:
+            cands += [os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"),
+                      os.path.join(base, "Google", "Chrome", "Application", "chrome.exe")]
+    for c in cands:
+        if os.path.exists(c):
+            return c
+    return shutil.which("msedge") or shutil.which("chrome")
+
+
+# ── Налаштування: як відкривати OHoLex (окреме вікно чи вкладка браузера) ─────
+def load_settings() -> dict:
+    try:
+        return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_settings(data: dict):
+    try:
+        SETTINGS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        log.exception("Налаштування не збережено")
+
+
+def app_window_mode(item=None) -> bool:
+    """True — окреме вікно без вкладок (типово), False — звичайна вкладка браузера за замовчуванням."""
+    return load_settings().get("open_mode", "window") != "browser"
+
+
+def set_app_window_mode(enabled: bool):
+    s = load_settings()
+    s["open_mode"] = "window" if enabled else "browser"
+    save_settings(s)
+
+
+def open_in_browser(target_url=None):
+    webbrowser.open(target_url or url())
+
+
+def open_window(target_url=None):
+    """Відкрити OHoLex так, як обрано в налаштуваннях."""
+    target_url = target_url or url()
+    if not app_window_mode():
+        open_in_browser(target_url)
+        return
+    exe = app_browser() if sys.platform.startswith("win") else None
+    try:
+        if exe:
+            subprocess.Popen([exe, f"--app={target_url}", "--window-size=1280,860"], close_fds=True)
+            return
+    except Exception:
+        log.exception("Не вдалося відкрити вікно програми")
+    open_in_browser(target_url)
+
+
+def open_data_folder():
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(str(DATA_DIR))  # noqa: S606
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(DATA_DIR)])
+    except Exception:
+        log.exception("Не вдалося відкрити теку даних")
+
+
+def notify(text: str):
+    try:
+        if _icon is not None:
+            _icon.notify(text, APP_NAME)
+    except Exception:
+        log.exception("Сповіщення не показано")
+
+
+# ── Автозапуск з Windows ─────────────────────────────────────────────────────
+def autostart_command() -> str:
+    if FROZEN:
+        return f'"{sys.executable}" --tray'
+    pyw = Path(sys.executable).with_name("pythonw.exe")
+    exe = pyw if pyw.exists() else Path(sys.executable)
+    return f'"{exe}" "{CODE_DIR / "tray.py"}" --tray'
+
+
+def autostart_enabled(item=None) -> bool:
+    if not sys.platform.startswith("win"):
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, APP_NAME)
+            return True
+    except OSError:
+        return False
+
+
+def set_autostart(enabled: bool):
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+        if enabled:
+            winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, autostart_command())
+        else:
+            try:
+                winreg.DeleteValue(k, APP_NAME)
+            except FileNotFoundError:
+                pass
+
+
+# ── Трей ─────────────────────────────────────────────────────────────────────
 def make_icon_image():
+    from PIL import Image, ImageDraw
+    ico = RESOURCE_DIR / "static" / "favicon.ico"
+    if ico.exists():
+        try:
+            img = Image.open(ico)
+            img.load()
+            return img.convert("RGBA")
+        except Exception:
+            log.exception("favicon.ico не прочитано — малюю іконку")
     size = 64
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, 0, size - 1, size - 1), radius=14,
-                        fill=(124, 106, 247, 255))
+    d.rounded_rectangle((0, 0, size - 1, size - 1), radius=14, fill=(124, 106, 247, 255))
     d.line([(18, 34), (28, 44), (48, 22)], fill="white", width=6, joint="curve")
     return img
 
-def _on_open(icon, item):    webbrowser.open(URL)
-def _on_restart(icon, item): stop_server(); start_server()
-def _on_quit(icon, item):
-    log.info("Quit requested."); stop_server(); icon.stop()
 
-def main():
-    log.info("=" * 44)
-    log.info("OHoLex tray launcher starting.")
-    log.info("Working dir: %s", BASE_DIR)
-    log.info("Python:      %s", sys.executable)
-    log.info("=" * 44)
-    ok = start_server()
-    if not ok:
-        log.error("Server failed to start. Check logs/tray.log and logs/server.log.")
+def _on_open(icon, item):
+    open_window()
+
+
+def _on_browser(icon, item):
+    open_in_browser()
+
+
+def _on_window_mode(icon, item):
+    set_app_window_mode(not app_window_mode())
+    log.info("Відкривати окремим вікном: %s", app_window_mode())
+
+
+def _on_data(icon, item):
+    open_data_folder()
+
+
+def _on_autostart(icon, item):
+    try:
+        set_autostart(not autostart_enabled())
+        log.info("Автозапуск: %s", autostart_enabled())
+    except OSError as e:
+        notify(f"Автозапуск: {e}")
+
+
+def _on_restart(icon, item):
+    stop_server()
+    if start_server():
+        notify("Сервер перезапущено")
     else:
-        try:
-            webbrowser.open(URL)
-        except Exception:
-            log.exception("Could not open browser")
-    icon = pystray.Icon(
-        "oholex",
+        notify("Не вдалося перезапустити сервер — див. журнал")
+
+
+def _on_quit(icon, item):
+    log.info("Вихід.")
+    stop_server()
+    try:
+        SERVER_FILE.unlink()
+    except OSError:
+        pass
+    icon.stop()
+
+
+def build_icon():
+    import pystray
+    return pystray.Icon(
+        APP_ID,
         icon=make_icon_image(),
-        title="OHoLex - Tasks & Notes",
+        title=f"{APP_NAME} — завдання й нотатки",
         menu=pystray.Menu(
-            pystray.MenuItem("Open OHoLex", _on_open, default=True),
-            pystray.MenuItem("Restart server", _on_restart),
+            pystray.MenuItem(f"Відкрити {APP_NAME}", _on_open, default=True),
+            pystray.MenuItem("Відкрити в браузері", _on_browser),
+            pystray.MenuItem("Відкрити теку даних", _on_data),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit", _on_quit),
+            pystray.MenuItem("Відкривати окремим вікном", _on_window_mode, checked=app_window_mode),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Запускати з Windows", _on_autostart,
+                             checked=autostart_enabled, visible=sys.platform.startswith("win")),
+            pystray.MenuItem("Перезапустити сервер", _on_restart),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Вийти", _on_quit),
         ),
     )
-    icon.run()
-    log.info("Tray launcher exited.")
+
+
+def main(argv=None):
+    global _icon, _port
+    argv = sys.argv[1:] if argv is None else argv
+    silent = "--tray" in argv
+    sys.stderr = _LogWriter(logging.ERROR)
+    sys.stdout = _LogWriter(logging.INFO)
+    log.info("=" * 44)
+    log.info("%s %s, запуск (%s). Дані: %s", APP_NAME, APP_VERSION,
+             "exe" if FROZEN else sys.executable, DATA_DIR)
+
+    existing = running_instance_port()
+    if existing:
+        log.info("Уже працює на порту %s — відкриваю вікно й виходжу.", existing)
+        if not silent:
+            _port = existing
+            open_window()
+        return 0
+
+    ok = start_server()
+    if not ok:
+        log.error("Сервер не запустився. Див. %s", LOGS_DIR)
+    elif not silent:
+        open_window()
+
+    _icon = build_icon()
+    _icon.run()
+    log.info("Трей закрито.")
+    return 0
+
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main())
     except Exception:
-        log.exception("Fatal error in main()")
+        log.exception("Критична помилка")
         raise

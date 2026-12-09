@@ -2,7 +2,20 @@
 
 A fully local, Notion-style task and note manager. All data stays on your computer.
 
-## Quick start
+## Install (Windows)
+
+Run `installer_output\OHoLex_Setup_<version>.exe` (no admin rights needed).
+OHoLex lives in the system tray; right-click the icon for: open, "Відкрити в браузері"
+(open in your normal browser), "Відкривати окремим вікном" (app window vs browser tab), data folder,
+"Запускати з Windows" (autostart), restart server, quit.
+
+Your data (database, attachments, logs) is stored in `%APPDATA%\OHoLex`,
+separately from the program, so reinstalling or updating never touches it.
+
+Build the installer yourself: double-click `build_installer.bat`
+(runs the tests, then PyInstaller and Inno Setup). Tests only: `pytest tests`.
+
+## Quick start (from source)
 
 ### Windows
 Double-click `start.bat`

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 OHoLex – by Oleksii Horbachevskyi
+v2.2 – data in %APPDATA%\\OHoLex, installer, tray autostart
 v2.1 – adds archive, task moving, due dates, completion timestamps
 """
 from fastapi import FastAPI, HTTPException, UploadFile, File, Query
@@ -9,6 +10,7 @@ from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
+import sys
 import sqlite3
 import uuid
 import shutil
@@ -17,27 +19,23 @@ import contextlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-# ── Paths ────────────────────────────────────────────────────────────────────
-BASE_DIR   = Path(__file__).parent
-UPLOAD_DIR = BASE_DIR / "static" / "uploads"
-DATA_DIR   = BASE_DIR / "data"
-LOGS_DIR   = BASE_DIR / "logs"
-DB_PATH    = DATA_DIR / "oholex.db"
-
-for d in (UPLOAD_DIR, DATA_DIR, LOGS_DIR):
-    d.mkdir(parents=True, exist_ok=True)
+from paths import (APP_ID, APP_VERSION, RESOURCE_DIR, DATA_DIR, DB_PATH,
+                   UPLOAD_DIR, LOGS_DIR, migrate_legacy_data)
 
 # ── Logging ──────────────────────────────────────────────────────────────────
+_handlers = [logging.FileHandler(LOGS_DIR / "server.log", encoding="utf-8")]
+if sys.stderr is not None:          # у віконній збірці (без консолі) stderr немає
+    _handlers.append(logging.StreamHandler())
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s  %(levelname)-7s %(message)s",
-    handlers=[
-        logging.FileHandler(LOGS_DIR / "server.log", encoding="utf-8"),
-        logging.StreamHandler(),
-    ],
+    handlers=_handlers,
 )
 logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 log = logging.getLogger("oholex")
+
+if migrate_legacy_data():
+    log.info("Дані скопійовано зі старої папки програми в %s (оригінали залишено)", DATA_DIR)
 
 # ── Database ─────────────────────────────────────────────────────────────────
 @contextlib.contextmanager
@@ -198,7 +196,7 @@ def create_collection(data: CollectionCreate):
 
 @app.put("/api/collections/{cid}")
 def update_collection(cid: str, data: CollectionUpdate):
-    upd = {k: v for k, v in data.dict().items() if v is not None}
+    upd = {k: v for k, v in data.model_dump().items() if v is not None}
     if "archived" in upd:
         upd["archived"] = 1 if upd["archived"] else 0
     if not upd:
@@ -302,7 +300,7 @@ def create_item(cid: str, data: ItemCreate):
 
 @app.put("/api/items/{iid}")
 def update_item(iid: str, data: ItemUpdate):
-    upd = {k: v for k, v in data.dict().items() if v is not None}
+    upd = {k: v for k, v in data.model_dump().items() if v is not None}
 
     # ── Special handling for `done`: stamp/clear completed_at ──
     if "done" in upd:
@@ -412,18 +410,21 @@ def delete_attachment(aid: str):
 
 @app.get("/uploads/{filename}")
 def serve_upload(filename: str):
+    # лише ім'я файлу, без шляхів: не можна вийти за межі папки вкладень
+    if Path(filename).name != filename or filename in ("", ".", ".."):
+        raise HTTPException(404)
     p = UPLOAD_DIR / filename
-    if not p.exists() or ".." in filename:
+    if not p.is_file():
         raise HTTPException(404)
     return FileResponse(str(p))
 
 # ── Frontend ─────────────────────────────────────────────────────────────────
-app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+app.mount("/static", StaticFiles(directory=str(RESOURCE_DIR / "static")), name="static")
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return (BASE_DIR / "templates" / "index.html").read_text(encoding="utf-8")
+    return (RESOURCE_DIR / "templates" / "index.html").read_text(encoding="utf-8")
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "2.1"}
+    return {"status": "ok", "app": APP_ID, "version": APP_VERSION}

@@ -6,7 +6,7 @@ Run this once against your existing database to bring it up to date
 with the current schema, without touching your data.
 
 Usage:
-    python migrate.py                  # migrate ./data/oholex.db (default)
+    python migrate.py                  # migrate %APPDATA%/OHoLex/oholex.db (default)
     python migrate.py path/to/other.db # migrate a specific DB file
 
 What it does:
@@ -230,7 +230,8 @@ def main():
     if len(sys.argv) > 1:
         db_path = Path(sys.argv[1])
     else:
-        db_path = Path(__file__).parent / "data" / "oholex.db"
+        from paths import DB_PATH
+        db_path = DB_PATH
 
     print("─" * 60)
     print("  OHoLex database migration")

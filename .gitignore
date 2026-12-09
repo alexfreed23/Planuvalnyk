@@ -5,3 +5,9 @@ data/
 *.bak
 static/uploads/
 logs/
+# збірка
+.venv-build/
+build/
+dist/
+installer_output/
+.pytest_cache/
