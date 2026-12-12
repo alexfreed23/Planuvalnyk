@@ -678,13 +678,13 @@ async function handleFiles(itemId, input) {
       const fd = new FormData();
       fd.append('file', file);
       const att = await fetch(`/api/items/${itemId}/attachments`, { method: 'POST', body: fd })
-                          .then(r => r.ok ? r.json() : Promise.reject(r.statusText));
+                          .then(async r => r.ok ? r.json() : Promise.reject((await r.json().catch(() => ({}))).detail || r.statusText));
       const row = $(`[data-att-row="${itemId}"]`);
       if (row) row.insertBefore(buildChip(att, itemId), row.querySelector('input'));
       const it = state.items.find(i => i.id === itemId);
       if (it) (it.attachments ||= []).push(att);
       toast(`Uploaded: ${file.name}`);
-    } catch (e) { toast(`Failed: ${file.name}`, 'err'); }
+    } catch (e) { toast(`Failed: ${file.name}${typeof e === 'string' && e ? ' — ' + e : ''}`, 'err'); }
   }
   input.value = '';
 }
@@ -736,7 +736,7 @@ async function toggleRecording(itemId, btnEl) {
       fd.append('file', blob, `recording_${Date.now()}.webm`);
       try {
         const att = await fetch(`/api/items/${itemId}/attachments`, { method: 'POST', body: fd })
-                            .then(r => r.json());
+                            .then(r => r.ok ? r.json() : Promise.reject(r.statusText));
         const row = $(`[data-att-row="${itemId}"]`);
         if (row) row.insertBefore(buildChip(att, itemId), row.querySelector('input'));
         const it = state.items.find(i => i.id === itemId);

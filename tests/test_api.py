@@ -187,3 +187,29 @@ def test_migrate_legacy_data_copies_and_keeps_originals(tmp_path, monkeypatch):
     # оригінали на місці, повторно не копіює
     assert (legacy / "data" / "oholex.db").exists() and (legacy / "static" / "uploads" / "f.jpg").exists()
     assert paths.migrate_legacy_data(legacy) is False
+
+
+def test_attachment_type_and_size_checks(client, data_dir, monkeypatch):
+    import main
+    c = _col(client)
+    it = _item(client, c["id"])
+    up = lambda name, data, mime="application/octet-stream": client.post(
+        f"/api/items/{it['id']}/attachments", files={"file": (name, data, mime)})
+    for bad in ("setup.exe", "run.BAT", "script.ps1", "virus.vbs", "link.lnk"):
+        r = up(bad, b"MZ")
+        assert r.status_code == 415 and "blocked" in r.json()["detail"], bad
+    assert up("empty.txt", b"").status_code == 400
+    monkeypatch.setattr(main, "MAX_UPLOAD_MB", 1)
+    big = up("big.bin", b"0" * (1024 * 1024 + 1))
+    assert big.status_code == 413 and "1 MB" in big.json()["detail"]
+    assert list((data_dir / "uploads").glob("*.bin")) == []      # обірване завантаження не лишає файлу
+    # дивне розширення відкидається, назва без шляхів
+    odd = up("../../evil.p h p", b"x").json()
+    assert "." not in odd["filename"] and odd["original_name"] == "evil.p h p"
+    # HTML / SVG віддаються лише завантаженням (скрипт у них не виконається в програмі), картинки — у браузері
+    html = up("page.html", b"<script>alert(1)</script>", "text/html").json()
+    r = client.get(f"/uploads/{html['filename']}")
+    assert "attachment" in r.headers.get("content-disposition", "") and r.headers["x-content-type-options"] == "nosniff"
+    png = up("pic.png", b"\x89PNG\r\n", "image/png").json()
+    r = client.get(f"/uploads/{png['filename']}")
+    assert "attachment" not in r.headers.get("content-disposition", "") and r.headers["content-type"] == "image/png"

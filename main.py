@@ -11,6 +11,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
 import sys
+import re
 import sqlite3
 import uuid
 import shutil
@@ -407,14 +408,43 @@ def reorder_items(entries: List[ReorderEntry]):
     return {"ok": True}
 
 # ── Attachments ──────────────────────────────────────────────────────────────
+MAX_UPLOAD_MB = 50
+# програми й скрипти: вкладенням вони не потрібні, а випадковий подвійний клік по них небезпечний
+BLOCKED_EXT = {".exe", ".com", ".scr", ".msi", ".msp", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
+               ".wsf", ".wsh", ".hta", ".cpl", ".dll", ".sys", ".lnk", ".pif", ".reg", ".jar", ".appx", ".msix", ".application"}
+# у браузері відкриваються лише ці типи; решта (зокрема HTML і SVG, де може бути скрипт) — тільки завантаженням
+INLINE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".pdf", ".txt", ".webm", ".mp3", ".wav", ".ogg", ".m4a", ".mp4"}
+
+
+def _safe_ext(name: str) -> str:
+    ext = Path(name or "").suffix.lower()
+    return ext if re.fullmatch(r"\.[a-z0-9]{1,10}", ext) else ""
+
+
 @app.post("/api/items/{iid}/attachments", status_code=201)
 async def upload_attachment(iid: str, file: UploadFile = File(...)):
-    ext = Path(file.filename).suffix
+    with conn() as c:
+        if not c.execute("SELECT 1 FROM items WHERE id=?", (iid,)).fetchone():
+            raise HTTPException(404, "Item not found")
+    name = Path(file.filename or "file").name
+    ext = _safe_ext(name)
+    if ext in BLOCKED_EXT:
+        raise HTTPException(415, f"Files of type {ext} can't be attached (programs and scripts are blocked)")
     fname = uid() + ext
     dst = UPLOAD_DIR / fname
+    limit = MAX_UPLOAD_MB * 1024 * 1024
+    size = 0
     with open(dst, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-    size = dst.stat().st_size
+        while chunk := file.file.read(1024 * 1024):
+            size += len(chunk)
+            if size > limit:
+                f.close()
+                dst.unlink(missing_ok=True)
+                raise HTTPException(413, f"File is larger than {MAX_UPLOAD_MB} MB")
+            f.write(chunk)
+    if size == 0:
+        dst.unlink(missing_ok=True)
+        raise HTTPException(400, "File is empty")
     aid = uid(); n = now()
     with conn() as c:
         if not c.execute("SELECT 1 FROM items WHERE id=?", (iid,)).fetchone():
@@ -422,10 +452,10 @@ async def upload_attachment(iid: str, file: UploadFile = File(...)):
             raise HTTPException(404, "Item not found")
         c.execute(
             "INSERT INTO attachments (id, item_id, filename, original_name, mime_type, size, created_at) VALUES (?,?,?,?,?,?,?)",
-            (aid, iid, fname, file.filename, file.content_type or "application/octet-stream", size, n)
+            (aid, iid, fname, name, file.content_type or "application/octet-stream", size, n)
         )
         row = dict(c.execute("SELECT * FROM attachments WHERE id=?", (aid,)).fetchone())
-    log.info("Upload '%s' (%d B) → item %s", file.filename, size, iid)
+    log.info("Upload '%s' (%d B) → item %s", name, size, iid)
     return row
 
 @app.delete("/api/attachments/{aid}")
@@ -448,7 +478,10 @@ def serve_upload(filename: str):
     p = UPLOAD_DIR / filename
     if not p.is_file():
         raise HTTPException(404)
-    return FileResponse(str(p))
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if p.suffix.lower() in INLINE_EXT:
+        return FileResponse(str(p), headers=headers)
+    return FileResponse(str(p), headers=headers, filename=filename, media_type="application/octet-stream")
 
 # ── Frontend ─────────────────────────────────────────────────────────────────
 app.mount("/static", StaticFiles(directory=str(RESOURCE_DIR / "static")), name="static")
