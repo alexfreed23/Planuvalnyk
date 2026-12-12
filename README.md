@@ -12,6 +12,10 @@ OHoLex lives in the system tray; right-click the icon for: open, "Відкрит
 Your data (database, attachments, logs) is stored in `%APPDATA%\OHoLex`,
 separately from the program, so reinstalling or updating never touches it.
 
+Backups: once a day on start, the database and attachments are zipped into `%APPDATA%\OHoLex\backups`
+(the 14 newest are kept). Tray menu: "Зробити резервну копію" (now) and "Відновити з копії" (restore —
+the current state is backed up first, then reload the page).
+
 Build the installer yourself: double-click `build_installer.bat`
 (runs the tests, then PyInstaller and Inno Setup). Tests only: `pytest tests`.
 

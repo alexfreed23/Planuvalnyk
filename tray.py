@@ -237,6 +237,33 @@ def open_data_folder():
         log.exception("Не вдалося відкрити теку даних")
 
 
+def _backup_now(icon=None, item=None):
+    import backup
+    try:
+        p = backup.make_backup(force=True)
+        notify(f"Резервну копію створено: {p.name}" if p else "Немає бази для копіювання")
+    except Exception:
+        log.exception("Резервна копія не вдалася")
+        notify("Не вдалося створити резервну копію — див. журнал")
+
+
+def _restore_items():
+    """Підменю «Відновити з копії»: 7 найновіших копій."""
+    import pystray
+    import backup
+    items = []
+    for b in backup.list_backups()[:7]:
+        def act(icon, item, name=b["name"]):
+            try:
+                backup.restore_backup(name)
+                notify(f"Відновлено з копії {name}. Оновіть сторінку програми.")
+            except Exception:
+                log.exception("Відновлення не вдалося")
+                notify("Не вдалося відновити — див. журнал")
+        items.append(pystray.MenuItem(b["name"][7:-4].replace("_", " "), act))
+    return items or [pystray.MenuItem("Копій ще немає", None, enabled=False)]
+
+
 def notify(text: str):
     try:
         if _icon is not None:
@@ -350,6 +377,9 @@ def build_icon():
             pystray.MenuItem(f"Відкрити {APP_NAME}", _on_open, default=True),
             pystray.MenuItem("Відкрити в браузері", _on_browser),
             pystray.MenuItem("Відкрити теку даних", _on_data),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Зробити резервну копію", _backup_now),
+            pystray.MenuItem("Відновити з копії", pystray.Menu(_restore_items)),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Відкривати окремим вікном", _on_window_mode, checked=app_window_mode),
             pystray.Menu.SEPARATOR,

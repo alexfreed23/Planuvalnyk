@@ -114,6 +114,15 @@ def init_db():
 
 init_db()
 
+# ── Резервна копія: раз на день під час запуску (зберігаються 14 останніх) ───
+import backup
+try:
+    _b = backup.make_backup()
+    if _b:
+        log.info("Резервну копію створено: %s", _b.name)
+except Exception:
+    log.exception("Не вдалося створити резервну копію")
+
 def now()  -> str: return datetime.now(timezone.utc).isoformat()
 def uid()  -> str: return uuid.uuid4().hex
 
@@ -157,6 +166,29 @@ class ReorderEntry(BaseModel):
 # ── App ──────────────────────────────────────────────────────────────────────
 app = FastAPI(title="OHoLex", docs_url=None, redoc_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=512)
+
+# ── Резервні копії ───────────────────────────────────────────────────────────
+@app.get("/api/backups")
+def api_list_backups():
+    return backup.list_backups()
+
+@app.post("/api/backups")
+def api_make_backup():
+    p = backup.make_backup(force=True)
+    if p is None:
+        raise HTTPException(400, "Немає бази для копіювання")
+    return {"name": p.name}
+
+@app.post("/api/backups/{name}/restore")
+def api_restore_backup(name: str):
+    try:
+        safety = backup.restore_backup(name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except FileNotFoundError:
+        raise HTTPException(404, "Копію не знайдено")
+    log.info("Відновлено з копії %s (стан до відновлення: %s)", name, safety.name if safety else "—")
+    return {"restored": name, "before_restore": safety.name if safety else None}
 
 # ── Collections ──────────────────────────────────────────────────────────────
 @app.get("/api/collections")
