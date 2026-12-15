@@ -47,6 +47,7 @@ Then open **http://localhost:8000** in your browser.
 - **Light/dark theme** – toggle from the sidebar
 - **Attachments** – images, PDFs, audio files, any file type
 - **Audio recording** – built-in microphone capture
+- **Subtasks** – any number under a task (any depth), counter 2/5, collapse; a task is completed only when all its subtasks are done (or together with them, after a prompt). Tab / Shift+Tab in a title nests / un-nests a task
 - **Drag & drop reordering**
 - **Auto-save** – every change is persisted within 400ms
 - **Optimistic UI** – never blocks waiting for the server

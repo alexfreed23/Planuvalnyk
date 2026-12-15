@@ -8,6 +8,7 @@
                        вкладення з копії дописуються в теку uploads (наявні файли не видаляються).
 """
 import re
+import shutil
 import sqlite3
 import tempfile
 import zipfile
@@ -85,12 +86,21 @@ def restore_backup(name: str) -> Path | None:
     src_zip = BACKUP_DIR / name
     if not src_zip.is_file():
         raise FileNotFoundError(name)
-    safety = make_backup(force=True, tag="before-restore")
-    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(src_zip) as z:
-        db_name = next((n for n in _DB_NAMES if n in z.namelist()), None)
-        if not db_name:
-            raise ValueError("У копії немає бази")
-        z.extract(db_name, tmp)
+    with tempfile.TemporaryDirectory() as tmp:
+        # спершу читаємо копію повністю: страхувальна копія нижче може мати ту саму назву
+        # (відновлення копії «before-restore» у ту саму секунду) і перезаписати файл
+        with zipfile.ZipFile(src_zip) as z:
+            db_name = next((n for n in _DB_NAMES if n in z.namelist()), None)
+            if not db_name:
+                raise ValueError("У копії немає бази")
+            z.extract(db_name, tmp)
+            uploads = []
+            for n in z.namelist():
+                fname = n.split("/", 1)[1] if n.startswith("uploads/") else ""
+                if fname and "/" not in fname and "\\" not in fname and fname not in (".", ".."):
+                    z.extract(n, tmp)
+                    uploads.append(fname)
+        safety = make_backup(force=True, tag="before-restore")
         src = sqlite3.connect(str(Path(tmp) / db_name))
         dst = sqlite3.connect(str(DB_PATH), timeout=10.0)
         try:
@@ -99,8 +109,6 @@ def restore_backup(name: str) -> Path | None:
             dst.close()
             src.close()
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-        for n in z.namelist():
-            fname = n.split("/", 1)[1] if n.startswith("uploads/") else ""
-            if fname and "/" not in fname and "\\" not in fname and fname not in (".", ".."):
-                (UPLOAD_DIR / fname).write_bytes(z.read(n))
+        for fname in uploads:
+            shutil.copyfile(Path(tmp) / "uploads" / fname, UPLOAD_DIR / fname)
     return safety

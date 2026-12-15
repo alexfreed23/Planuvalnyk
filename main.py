@@ -107,10 +107,12 @@ def init_db():
         for col, ddl in (
             ("due_date",     "TEXT"),
             ("completed_at", "TEXT"),
+            ("parent_id",    "TEXT REFERENCES items(id) ON DELETE CASCADE"),   # 2.3: підзадачі
         ):
             if not _column_exists(c, "items", col):
                 c.execute(f"ALTER TABLE items ADD COLUMN {col} {ddl}")
                 log.info("Migrated: added items.%s", col)
+        c.execute("CREATE INDEX IF NOT EXISTS idx_items_parent ON items(parent_id)")
     log.info("Database ready at %s", DB_PATH)
 
 init_db()
@@ -146,6 +148,7 @@ class ItemCreate(BaseModel):
     content:  Optional[str] = ""
     position: Optional[int] = 0
     due_date: Optional[str] = None   # ISO 8601 date "YYYY-MM-DD"
+    parent_id: Optional[str] = None  # підзадача цієї задачі
 
 class ItemUpdate(BaseModel):
     title:        Optional[str]  = None
@@ -155,6 +158,8 @@ class ItemUpdate(BaseModel):
     item_style:   Optional[str]  = None
     due_date:     Optional[str]  = None
     completed_at: Optional[str]  = None
+    parent_id:    Optional[str]  = None   # "" — зробити звичайною задачею (не підзадачею)
+    with_subtasks: Optional[bool] = None  # done=True: позначити виконаними й усі підзадачі
 
 class ItemMove(BaseModel):
     target_collection_id: str
@@ -261,6 +266,45 @@ def delete_collection(cid: str):
     return {"ok": True}
 
 # ── Items ────────────────────────────────────────────────────────────────────
+# Підзадачі: items.parent_id → задача-батько (будь-яка глибина, та сама колекція).
+# Правило: задача виконана лише тоді, коли виконані всі її підзадачі.
+def _descendants(c, iid) -> list:
+    return [r[0] for r in c.execute("""
+        WITH RECURSIVE sub(id) AS (
+            SELECT id FROM items WHERE parent_id=?
+            UNION SELECT i.id FROM items i JOIN sub ON i.parent_id = sub.id)
+        SELECT id FROM sub""", (iid,))]
+
+def _ancestors(c, iid) -> list:
+    out, seen = [], {iid}
+    pid = c.execute("SELECT parent_id FROM items WHERE id=?", (iid,)).fetchone()
+    pid = pid[0] if pid else None
+    while pid and pid not in seen:
+        out.append(pid); seen.add(pid)
+        r = c.execute("SELECT parent_id FROM items WHERE id=?", (pid,)).fetchone()
+        pid = r[0] if r else None
+    return out
+
+def _check_parent(c, iid, parent_id, collection_id):
+    p = c.execute("SELECT id, type, collection_id FROM items WHERE id=?", (parent_id,)).fetchone()
+    if not p:
+        raise HTTPException(404, "Parent task not found")
+    if p["type"] != "task" or p["collection_id"] != collection_id:
+        raise HTTPException(400, "A subtask must belong to a task in the same collection")
+    if iid and (parent_id == iid or parent_id in _descendants(c, iid)):
+        raise HTTPException(400, "A task can't be a subtask of itself or of its own subtask")
+
+def _subtree_done(c, iid) -> bool:
+    ids = [iid] + _descendants(c, iid)
+    return c.execute(f"SELECT COUNT(*) FROM items WHERE done=0 AND id IN ({','.join('?' * len(ids))})", ids).fetchone()[0] == 0
+
+def _undo_ancestors(c, iid, n):
+    """Підзадача не виконана → її батьки теж не виконані."""
+    anc = _ancestors(c, iid)
+    if anc:
+        c.execute(f"UPDATE items SET done=0, completed_at=NULL, updated_at=? WHERE done=1 AND id IN ({','.join('?' * len(anc))})",
+                  (n, *anc))
+
 def attach_files(c, items):
     if not items:
         return items
@@ -322,11 +366,17 @@ def create_item(cid: str, data: ItemCreate):
     with conn() as c:
         if not c.execute("SELECT 1 FROM collections WHERE id=?", (cid,)).fetchone():
             raise HTTPException(404, "Collection not found")
+        if data.parent_id:
+            if data.type != "task":
+                raise HTTPException(400, "Only tasks can be subtasks")
+            _check_parent(c, None, data.parent_id, cid)
         c.execute("""
-            INSERT INTO items (id, collection_id, type, title, content, done, position, due_date, created_at, updated_at)
-            VALUES (?,?,?,?,?,0,?,?,?,?)
+            INSERT INTO items (id, collection_id, type, title, content, done, position, due_date, parent_id, created_at, updated_at)
+            VALUES (?,?,?,?,?,0,?,?,?,?,?)
         """, (iid, cid, data.type, data.title or "", data.content or "",
-              data.position or 0, data.due_date, n, n))
+              data.position or 0, data.due_date, data.parent_id or None, n, n))
+        if data.parent_id:
+            _undo_ancestors(c, iid, n)
         row = dict(c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone())
     row["attachments"] = []
     return row
@@ -334,6 +384,8 @@ def create_item(cid: str, data: ItemCreate):
 @app.put("/api/items/{iid}")
 def update_item(iid: str, data: ItemUpdate):
     upd = {k: v for k, v in data.model_dump().items() if v is not None}
+    with_subtasks = bool(upd.pop("with_subtasks", False))
+    new_parent = upd.pop("parent_id", None)       # None — не змінювати, "" — зняти з підзадач
 
     # ── Special handling for `done`: stamp/clear completed_at ──
     if "done" in upd:
@@ -343,17 +395,33 @@ def update_item(iid: str, data: ItemUpdate):
         if "completed_at" not in upd:
             upd["completed_at"] = now() if done_bool else None
 
-    if not upd:
+    if not upd and new_parent is None:
         raise HTTPException(400, "No fields to update")
-    upd["updated_at"] = now()
+    n = upd["updated_at"] = now()
 
     with conn() as c:
-        result = c.execute(
-            f"UPDATE items SET {', '.join(k+'=?' for k in upd)} WHERE id=?",
-            (*upd.values(), iid)
-        )
-        if result.rowcount == 0:
+        cur = c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone()
+        if not cur:
             raise HTTPException(404)
+        if new_parent is not None:
+            if new_parent:
+                if cur["type"] != "task":
+                    raise HTTPException(400, "Only tasks can be subtasks")
+                _check_parent(c, iid, new_parent, cur["collection_id"])
+            upd["parent_id"] = new_parent or None
+        subs = _descendants(c, iid) if upd.get("done") == 1 else []
+        open_subs = [r[0] for r in c.execute(
+            f"SELECT id FROM items WHERE done=0 AND id IN ({','.join('?' * len(subs))})", subs)] if subs else []
+        if open_subs and not with_subtasks:
+            raise HTTPException(409, {"code": "open_subtasks", "count": len(open_subs),
+                                      "message": f"{len(open_subs)} subtask(s) are not done yet"})
+        c.execute(f"UPDATE items SET {', '.join(k+'=?' for k in upd)} WHERE id=?", (*upd.values(), iid))
+        if open_subs:
+            c.execute(f"UPDATE items SET done=1, completed_at=?, updated_at=? WHERE id IN ({','.join('?' * len(open_subs))})",
+                      (upd.get("completed_at") or n, n, *open_subs))
+        # невиконана підзадача (знята позначка або щойно перенесена під виконану задачу) → батьки невиконані
+        if (upd.get("done") == 0 or upd.get("parent_id")) and not _subtree_done(c, iid):
+            _undo_ancestors(c, iid, n)
         row = dict(c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone())
         attach_files(c, [row])
     return row
@@ -377,8 +445,13 @@ def move_item(iid: str, data: ItemMove):
             pos = data.position
 
         c.execute("""
-            UPDATE items SET collection_id=?, position=?, updated_at=? WHERE id=?
+            UPDATE items SET collection_id=?, position=?, parent_id=NULL, updated_at=? WHERE id=?
         """, (data.target_collection_id, pos, now(), iid))
+        # підзадачі переїжджають разом із задачею; перенесена підзадача стає звичайною задачею
+        subs = _descendants(c, iid)
+        if subs:
+            c.execute(f"UPDATE items SET collection_id=? WHERE id IN ({','.join('?' * len(subs))})",
+                      (data.target_collection_id, *subs))
 
         row = dict(c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone())
         attach_files(c, [row])
@@ -388,8 +461,9 @@ def move_item(iid: str, data: ItemMove):
 @app.delete("/api/items/{iid}")
 def delete_item(iid: str):
     with conn() as c:
-        files = c.execute("SELECT filename FROM attachments WHERE item_id=?", (iid,)).fetchall()
-        c.execute("DELETE FROM items WHERE id=?", (iid,))
+        ids = [iid] + _descendants(c, iid)       # підзадачі видаляються разом із задачею
+        files = c.execute(f"SELECT filename FROM attachments WHERE item_id IN ({','.join('?' * len(ids))})", ids).fetchall()
+        c.execute(f"DELETE FROM items WHERE id IN ({','.join('?' * len(ids))})", ids)
     for f in files:
         p = UPLOAD_DIR / f["filename"]
         if p.exists():

@@ -45,10 +45,13 @@ def test_old_backup_listed_and_restored(client, monkeypatch, tmp_path):
     name = "oholex_2026-12-01_120000.zip"
     with zipfile.ZipFile(backup.BACKUP_DIR / name, "w") as z:
         z.write(src, "oholex.db")
+    safety = None
     try:
         assert name in [b["name"] for b in backup.list_backups()]
-        backup.restore_backup(name)
+        safety = backup.restore_backup(name)
         with sqlite3.connect(paths.DB_PATH) as db:
             assert db.execute("SELECT v FROM probe").fetchone()[0] == "з oholex-копії"
     finally:
         (backup.BACKUP_DIR / name).unlink(missing_ok=True)
+        if safety:  # повернути спільну тестову базу, інакше наступні тести лишаться без таблиць
+            backup.restore_backup(safety.name)

@@ -459,6 +459,21 @@ svg { max-width: 100%; max-height: 100%; flex-shrink: 0; }
 .item.due-overdue { border-left: 3px solid var(--red); }
 .item.due-today { border-left: 3px solid var(--amber); }
 
+/* Subtasks: nested under the parent card */
+.subtasks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 12px 12px 34px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+.subtasks .item { box-shadow: none; }
+.subtasks .item-row { padding: 8px 12px; }
+.item-meta-chip.subtask-count { cursor: pointer; font-variant-numeric: tabular-nums; color: var(--text2); font-weight: 600; }
+.item-meta-chip.subtask-count.all-done { color: var(--green); }
+.item-meta-chip .chev { font-size: 10px; opacity: .7; }
+
 .item-row {
   display: flex;
   align-items: flex-start;

@@ -395,9 +395,71 @@ function renderItems() {
     return;
   }
   const frag = document.createDocumentFragment();
-  for (const it of state.items) frag.appendChild(buildItem(it));
+  for (const it of rootItems()) frag.appendChild(buildItem(it));
   list.appendChild(frag);
   bindDragDrop();
+}
+
+// ── Subtasks ─────────────────────────────────────────────
+// A task may have any number of subtasks (any depth). A task can be completed only when all its subtasks
+// are done; completing it with open subtasks asks to complete them too. Tab / Shift+Tab in a title nests /
+// un-nests the task under the task above.
+const childrenOf = id => state.items.filter(i => i.parent_id === id);
+function descendantsOf(id) {
+  const out = [];
+  const walk = pid => { for (const c of childrenOf(pid)) { out.push(c); walk(c.id); } };
+  walk(id);
+  return out;
+}
+function rootItems() {
+  const ids = new Set(state.items.map(i => i.id));
+  return state.items.filter(i => !i.parent_id || !ids.has(i.parent_id));
+}
+const collapsed = new Set(JSON.parse(localStorage.getItem('planuvalnyk.collapsed') || '[]'));
+function setCollapsed(id, on) {
+  if (on) collapsed.add(id); else collapsed.delete(id);
+  localStorage.setItem('planuvalnyk.collapsed', JSON.stringify([...collapsed]));
+}
+function rerenderCard(item) {
+  const old = $(`.item[data-id="${item.id}"]`);
+  if (old) { old.replaceWith(buildItem(item)); bindDragDrop(); }
+}
+function focusTitle(id) {
+  $(`.item[data-id="${id}"] .item-title`)?.focus();
+}
+
+async function setParent(item, parentId) {
+  const oldParent = state.items.find(i => i.id === item.parent_id);
+  try {
+    await api('PUT', `/items/${item.id}`, { parent_id: parentId || '' });
+  } catch (e) {
+    toast(String(e.message).includes('400') ? 'Can\'t nest the task there' : 'Could not change nesting', 'err');
+    return;
+  }
+  item.parent_id = parentId || null;
+  if (parentId) setCollapsed(parentId, false);
+  if (!parentId && oldParent) {   // un-nested: place it right after its former parent's subtree
+    state.items = state.items.filter(i => i !== item);
+    const tail = [oldParent, ...descendantsOf(oldParent.id)].pop();
+    state.items.splice(state.items.indexOf(tail) + 1, 0, item);
+  }
+  renderItems();
+  await saveOrder();
+  await loadItems();               // the server may have reopened parent tasks
+  focusTitle(item.id);
+}
+
+function indentItem(item) {
+  const siblings = item.parent_id ? childrenOf(item.parent_id) : rootItems();
+  const prev = siblings.slice(0, siblings.indexOf(item)).reverse().find(s => s.type === 'task');
+  if (!prev) { toast('No task above to nest under'); return; }
+  setParent(item, prev.id);
+}
+
+function outdentItem(item) {
+  if (!item.parent_id) return;
+  const parent = state.items.find(i => i.id === item.parent_id);
+  setParent(item, parent?.parent_id || null);
 }
 
 function renderProgress() {
@@ -477,7 +539,11 @@ function buildItem(item) {
     oninput: e => { autoH(e.target); scheduleSave(item, { title: e.target.value }); },
     onkeydown: e => {
       if (e.key === 'Enter' && !e.shiftKey && item.type === 'task') {
-        e.preventDefault(); addItem('task');
+        e.preventDefault(); addItem('task', item.parent_id || null);
+      }
+      if (e.key === 'Tab' && item.type === 'task') {
+        e.preventDefault();
+        if (e.shiftKey) outdentItem(item); else indentItem(item);
       }
     },
   });
@@ -506,6 +572,9 @@ function buildItem(item) {
 
   // actions
   const actions = h('div', { class: 'item-actions' });
+  if (item.type === 'task') {
+    actions.appendChild(iconBtn('Add subtask', 'subtask', () => addItem('task', item.id)));
+  }
   if (item.type !== 'heading') {
     actions.appendChild(iconBtn('Format', 'type', () => openStyleModal(item)));
     actions.appendChild(iconBtn('Move to…', 'move', () => openMoveModal(item)));
@@ -525,12 +594,31 @@ function buildItem(item) {
     card.appendChild(attRow);
   }
 
+  const kids = item.type === 'task' ? childrenOf(item.id) : [];
+  if (kids.length) {
+    const box = h('div', { class: 'subtasks' + (collapsed.has(item.id) ? ' hidden' : ''), dataset: { parent: item.id } });
+    for (const k of kids) box.appendChild(buildItem(k));
+    card.appendChild(box);
+  }
+
   return card;
 }
 
 // ── Task meta row ────────────────────────────────────────
 function buildTaskMeta(item) {
   const meta = h('div', { class: 'item-meta' });
+
+  // Subtasks counter: done/total direct subtasks; click — hide / show them
+  const kids = childrenOf(item.id);
+  if (kids.length) {
+    const doneKids = kids.filter(k => k.done).length;
+    const isCollapsed = collapsed.has(item.id);
+    meta.appendChild(h('button', {
+      class: 'item-meta-chip subtask-count' + (doneKids === kids.length ? ' all-done' : ''),
+      title: (isCollapsed ? 'Show' : 'Hide') + ' subtasks',
+      onclick: () => { setCollapsed(item.id, !isCollapsed); rerenderCard(item); },
+    }, iconSVG('subtask', 11), `${doneKids}/${kids.length}`, h('span', { class: 'chev' }, isCollapsed ? '▸' : '▾')));
+  }
 
   // Due date chip
   const urg = !item.done ? dueUrgency(item.due_date) : null;
@@ -750,8 +838,21 @@ async function toggleRecording(itemId, btnEl) {
 }
 
 // ── Item CRUD ────────────────────────────────────────────
-async function addItem(type) {
+async function addItem(type, parentId = null) {
   if (!state.activeId) return;
+  if (parentId) {
+    try {
+      const item = await api('POST', `/collections/${state.activeId}/items`, {
+        type: 'task', title: '', content: '', position: state.items.length, parent_id: parentId,
+      });
+      setCollapsed(parentId, false);
+      await loadItems();             // the parent may have been reopened
+      syncSidebarCounts();
+      loadDueToday();
+      focusTitle(item.id);
+    } catch { toast('Could not create subtask', 'err'); }
+    return;
+  }
   try {
     const item = await api('POST', `/collections/${state.activeId}/items`, {
       type, title: '', content: '', position: state.items.length,
@@ -783,7 +884,26 @@ function scheduleSave(item, changes) {
   saveDebouncer.set(item.id, { timer, pending });
 }
 
-function toggleDone(item, checkEl, titleEl) {
+async function toggleDone(item, checkEl, titleEl) {
+  const kids = descendantsOf(item.id);
+  if (!kids.length && !item.parent_id) return toggleDoneSimple(item, checkEl, titleEl);
+  const body = { done: !item.done };
+  const open = kids.filter(k => !k.done);
+  if (body.done && open.length) {
+    const ok = await confirmDialog('Complete subtasks too?',
+      `${open.length} subtask${open.length === 1 ? ' is' : 's are'} not done yet. A task can be completed only when all its subtasks are done. Mark ${open.length === 1 ? 'it' : 'them all'} as done?`,
+      'Complete all', false);
+    if (!ok) return;
+    body.with_subtasks = true;
+  }
+  try { await api('PUT', `/items/${item.id}`, body); }
+  catch { toast('Could not save change', 'err'); return; }
+  await loadItems();
+  syncSidebarCounts();
+  loadDueToday();
+}
+
+function toggleDoneSimple(item, checkEl, titleEl) {
   const wasDone = item.done;
   item.done = !item.done;
   item.completed_at = item.done ? new Date().toISOString() : null;
@@ -823,13 +943,17 @@ function toggleDone(item, checkEl, titleEl) {
 }
 
 async function deleteItem(item) {
-  const ok = await confirmDialog('Delete item?', 'This action cannot be undone.', 'Delete');
+  const subs = descendantsOf(item.id);
+  const ok = await confirmDialog('Delete item?', subs.length
+    ? `The task and its ${subs.length} subtask${subs.length === 1 ? '' : 's'} will be deleted. This action cannot be undone.`
+    : 'This action cannot be undone.', 'Delete');
   if (!ok) return;
   try {
     await api('DELETE', `/items/${item.id}`);
-    state.items = state.items.filter(i => i.id !== item.id);
+    const gone = new Set([item.id, ...subs.map(x => x.id)]);
+    state.items = state.items.filter(i => !gone.has(i.id));
     $(`.item[data-id="${item.id}"]`)?.remove();
-    if (state.items.length === 0) renderItems();
+    if (state.items.length === 0 || item.parent_id) renderItems();   // parent's counter
     renderProgress();
     syncSidebarCounts();
     loadDueToday();
@@ -879,10 +1003,11 @@ async function moveItem(item, targetCollectionId) {
       target_collection_id: targetCollectionId,
     });
     closeModal('m-move');
-    // Remove from current view
-    state.items = state.items.filter(i => i.id !== item.id);
+    // Remove from current view (subtasks move together with the task)
+    const gone = new Set([item.id, ...descendantsOf(item.id).map(x => x.id)]);
+    state.items = state.items.filter(i => !gone.has(i.id));
     $(`.item[data-id="${item.id}"]`)?.remove();
-    if (state.items.length === 0) renderItems();
+    if (state.items.length === 0 || item.parent_id) renderItems();
     renderProgress();
     syncSidebarCounts();
     // Update the target collection's counts silently
@@ -1148,22 +1273,28 @@ let dragNode = null;
 function bindDragDrop() {
   const list = $('#items');
   $$('.item', list).forEach(card => {
+    if (card.dataset.dnd) return;        // already bound (cards are re-bound after partial re-renders)
+    card.dataset.dnd = '1';
     card.addEventListener('dragstart', e => {
+      e.stopPropagation();               // a subtask card is inside its parent card
       dragNode = card;
       card.classList.add('dragging');
       e.dataTransfer.effectAllowed = 'move';
     });
-    card.addEventListener('dragend', () => {
+    card.addEventListener('dragend', e => {
+      e.stopPropagation();
       card.classList.remove('dragging');
       dragNode = null;
       saveOrder();
     });
     card.addEventListener('dragover', e => {
       e.preventDefault();
-      if (!dragNode || dragNode === card) return;
+      // reorder only among siblings (same parent); otherwise let the event reach the parent card
+      if (!dragNode || dragNode === card || dragNode.parentElement !== card.parentElement) return;
+      e.stopPropagation();
       const rect = card.getBoundingClientRect();
       const after = e.clientY > rect.top + rect.height / 2;
-      list.insertBefore(dragNode, after ? card.nextSibling : card);
+      card.parentElement.insertBefore(dragNode, after ? card.nextSibling : card);
     });
   });
 }
@@ -1184,6 +1315,7 @@ const ICONS = {
   hash:      '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>',
   note:      '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
   check:     '<polyline points="20 6 9 17 4 12"/>',
+  subtask:   '<polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
   drag:      '<circle cx="9" cy="6" r="1.5" fill="currentColor"/><circle cx="15" cy="6" r="1.5" fill="currentColor"/><circle cx="9" cy="12" r="1.5" fill="currentColor"/><circle cx="15" cy="12" r="1.5" fill="currentColor"/><circle cx="9" cy="18" r="1.5" fill="currentColor"/><circle cx="15" cy="18" r="1.5" fill="currentColor"/>',
   type:      '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>',
   paperclip: '<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
