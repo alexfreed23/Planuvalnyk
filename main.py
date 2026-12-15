@@ -17,7 +17,8 @@ import uuid
 import shutil
 import logging
 import contextlib
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
+import html as _html
 from pathlib import Path
 
 from paths import (APP_ID, APP_VERSION, RESOURCE_DIR, DATA_DIR, DB_PATH,
@@ -113,6 +114,16 @@ def init_db():
                 c.execute(f"ALTER TABLE items ADD COLUMN {col} {ddl}")
                 log.info("Migrated: added items.%s", col)
         c.execute("CREATE INDEX IF NOT EXISTS idx_items_parent ON items(parent_id)")
+        # 2.3: теги задач і нотаток (без регістру: зберігаються малими літерами, без «#»)
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS item_tags (
+            item_id TEXT NOT NULL,
+            tag     TEXT NOT NULL,
+            PRIMARY KEY (item_id, tag),
+            FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_item_tags_tag ON item_tags(tag);
+        """)
     log.info("Database ready at %s", DB_PATH)
 
 init_db()
@@ -159,6 +170,7 @@ class ItemUpdate(BaseModel):
     due_date:     Optional[str]  = None
     completed_at: Optional[str]  = None
     parent_id:    Optional[str]  = None   # "" — зробити звичайною задачею (не підзадачею)
+    tags:         Optional[List[str]] = None  # повний новий список тегів ([] — прибрати всі)
     with_subtasks: Optional[bool] = None  # done=True: позначити виконаними й усі підзадачі
 
 class ItemMove(BaseModel):
@@ -321,6 +333,134 @@ def attach_files(c, items):
         it["attachments"] = grouped.get(it["id"], [])
     return items
 
+# ── Теги ─────────────────────────────────────────────────────────────────────
+MAX_TAGS, MAX_TAG_LEN = 20, 30
+
+def norm_tag(t: str) -> str:
+    """«  #Робота  Дім » → «робота-дім»: без #, малими літерами, пробіли → дефіс."""
+    t = re.sub(r"\s+", "-", str(t or "").strip().lstrip("#").strip()).casefold()
+    t = re.sub(r"[,;<>\"']", "", t).strip("-")
+    return t[:MAX_TAG_LEN]
+
+def clean_tags(tags) -> list:
+    out = []
+    for t in tags or []:
+        t = norm_tag(t)
+        if t and t not in out:
+            out.append(t)
+    if len(out) > MAX_TAGS:
+        raise HTTPException(400, f"No more than {MAX_TAGS} tags per item")
+    return out
+
+def set_tags(c, iid, tags):
+    c.execute("DELETE FROM item_tags WHERE item_id=?", (iid,))
+    c.executemany("INSERT INTO item_tags (item_id, tag) VALUES (?,?)", [(iid, t) for t in tags])
+
+def attach_tags(c, items):
+    if not items:
+        return items
+    ids = [i["id"] for i in items]
+    grouped = {}
+    for r in c.execute(f"SELECT item_id, tag FROM item_tags WHERE item_id IN ({','.join('?' * len(ids))}) ORDER BY tag", ids):
+        grouped.setdefault(r["item_id"], []).append(r["tag"])
+    for it in items:
+        it["tags"] = grouped.get(it["id"], [])
+    return items
+
+def enrich(c, items):
+    attach_files(c, items)
+    attach_tags(c, items)
+    return items
+
+@app.get("/api/tags")
+def list_tags():
+    """Усі теги з кількістю елементів (лише в неархівних колекціях), найуживаніші першими."""
+    with conn() as c:
+        rows = c.execute("""
+            SELECT t.tag, COUNT(*) AS count FROM item_tags t
+            JOIN items it ON it.id = t.item_id JOIN collections col ON col.id = it.collection_id
+            WHERE col.archived = 0 GROUP BY t.tag ORDER BY count DESC, t.tag""").fetchall()
+    return [dict(r) for r in rows]
+
+# ── Пошук по всіх колекціях ──────────────────────────────────────────────────
+SEARCH_STATUSES = {"all", "open", "done", "today", "overdue", "due", "nodate"}
+
+def plain_text(content: str) -> str:
+    """HTML опису → звичайний текст (для пошуку й уривка)."""
+    t = re.sub(r"<(br|/p|/div|/li)[^>]*>", " ", content or "", flags=re.I)
+    t = re.sub(r"<[^>]+>", "", t)
+    return re.sub(r"\s+", " ", _html.unescape(t)).strip()
+
+def _snippet(text: str, terms: list, width: int = 120) -> str:
+    if not text:
+        return ""
+    low = text.casefold()
+    pos = min((p for p in (low.find(t) for t in terms) if p >= 0), default=0)
+    start = max(0, pos - width // 3)
+    cut = text[start:start + width]
+    return ("…" if start else "") + cut + ("…" if start + width < len(text) else "")
+
+@app.get("/api/search")
+def search(q: str = "", tag: str = "", status: str = "all", collection: str = "", limit: int = Query(200, ge=1, le=1000)):
+    """
+    Пошук по назвах і описах у всіх неархівних колекціях. Регістр не важливий (зокрема кирилиця),
+    кілька слів — мають бути всі. tag — один тег; status: all / open / done / today / overdue /
+    due (сьогодні + прострочені) / nodate — фільтри лише для задач.
+    """
+    if status not in SEARCH_STATUSES:
+        raise HTTPException(400, "Unknown status")
+    terms = [t for t in q.casefold().split() if t]
+    tag = norm_tag(tag) if tag else ""
+    today = date.today().isoformat()
+    sql = """SELECT it.*, col.title AS collection_title, col.icon AS collection_icon, col.color AS collection_color,
+                     par.title AS parent_title
+              FROM items it JOIN collections col ON col.id = it.collection_id
+              LEFT JOIN items par ON par.id = it.parent_id
+              WHERE col.archived = 0"""
+    args = []
+    if collection:
+        sql += " AND it.collection_id = ?"; args.append(collection)
+    if tag:
+        sql += " AND it.id IN (SELECT item_id FROM item_tags WHERE tag = ?)"; args.append(tag)
+    sql += " ORDER BY it.updated_at DESC"
+    with conn() as c:
+        rows = [dict(r) for r in c.execute(sql, args)]
+        out = []
+        for it in rows:
+            is_task = it["type"] == "task"
+            due = (it["due_date"] or "")[:10]
+            if status != "all":
+                if not is_task:
+                    continue
+                done = bool(it["done"])
+                ok = {"open": not done, "done": done,
+                      "today": not done and due == today,
+                      "overdue": not done and bool(due) and due < today,
+                      "due": not done and bool(due) and due <= today,
+                      "nodate": not done and not due}[status]
+                if not ok:
+                    continue
+            text = plain_text(it["content"])
+            if terms:
+                hay = f"{it['title'] or ''} {text}".casefold()
+                if not all(t in hay for t in terms):
+                    continue
+            if not terms and not tag and status == "all" and it["type"] == "heading":
+                continue
+            it["snippet"] = _snippet(text, terms)
+            it["urgency"] = ("overdue" if due < today else "today" if due == today else None) if is_task and due and not it["done"] else None
+            out.append(it)
+        # спершу прострочені й на сьогодні, далі за датою, решта — свіжіші зверху
+        out.sort(key=lambda i: (0 if i["urgency"] == "overdue" else 1 if i["urgency"] == "today" else 2,
+                                (i["due_date"] or "9999") if i["urgency"] else "",
+                                i["done"]))
+        total = len(out)
+        out = out[:limit]
+        for it in out:
+            it.pop("content", None)
+        attach_tags(c, out)
+    return {"total": total, "items": out}
+
 @app.get("/api/collections/{cid}/items")
 def list_items(cid: str):
     with conn() as c:
@@ -329,7 +469,7 @@ def list_items(cid: str):
             (cid,)
         ).fetchall()
         items = [dict(r) for r in rows]
-        attach_files(c, items)
+        enrich(c, items)
     return items
 
 @app.get("/api/items/due-today")
@@ -379,6 +519,7 @@ def create_item(cid: str, data: ItemCreate):
             _undo_ancestors(c, iid, n)
         row = dict(c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone())
     row["attachments"] = []
+    row["tags"] = []
     return row
 
 @app.put("/api/items/{iid}")
@@ -386,6 +527,9 @@ def update_item(iid: str, data: ItemUpdate):
     upd = {k: v for k, v in data.model_dump().items() if v is not None}
     with_subtasks = bool(upd.pop("with_subtasks", False))
     new_parent = upd.pop("parent_id", None)       # None — не змінювати, "" — зняти з підзадач
+    new_tags = upd.pop("tags", None)              # None — не змінювати
+    if new_tags is not None:
+        new_tags = clean_tags(new_tags)
 
     # ── Special handling for `done`: stamp/clear completed_at ──
     if "done" in upd:
@@ -395,7 +539,7 @@ def update_item(iid: str, data: ItemUpdate):
         if "completed_at" not in upd:
             upd["completed_at"] = now() if done_bool else None
 
-    if not upd and new_parent is None:
+    if not upd and new_parent is None and new_tags is None:
         raise HTTPException(400, "No fields to update")
     n = upd["updated_at"] = now()
 
@@ -416,6 +560,8 @@ def update_item(iid: str, data: ItemUpdate):
             raise HTTPException(409, {"code": "open_subtasks", "count": len(open_subs),
                                       "message": f"{len(open_subs)} subtask(s) are not done yet"})
         c.execute(f"UPDATE items SET {', '.join(k+'=?' for k in upd)} WHERE id=?", (*upd.values(), iid))
+        if new_tags is not None:
+            set_tags(c, iid, new_tags)
         if open_subs:
             c.execute(f"UPDATE items SET done=1, completed_at=?, updated_at=? WHERE id IN ({','.join('?' * len(open_subs))})",
                       (upd.get("completed_at") or n, n, *open_subs))
@@ -423,7 +569,7 @@ def update_item(iid: str, data: ItemUpdate):
         if (upd.get("done") == 0 or upd.get("parent_id")) and not _subtree_done(c, iid):
             _undo_ancestors(c, iid, n)
         row = dict(c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone())
-        attach_files(c, [row])
+        enrich(c, [row])
     return row
 
 @app.post("/api/items/{iid}/move")
@@ -454,7 +600,7 @@ def move_item(iid: str, data: ItemMove):
                       (data.target_collection_id, *subs))
 
         row = dict(c.execute("SELECT * FROM items WHERE id=?", (iid,)).fetchone())
-        attach_files(c, [row])
+        enrich(c, [row])
     log.info("Moved item %s → collection %s", iid, data.target_collection_id)
     return row
 

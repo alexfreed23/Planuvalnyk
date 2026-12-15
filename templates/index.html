@@ -40,6 +40,13 @@
       </div>
     </header>
 
+    <!-- Search launcher -->
+    <button class="side-search" id="btn-search" title="Search all collections (Ctrl+K)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <span>Search &amp; filters</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+
     <!-- Due Today widget -->
     <div id="due-today-widget" class="due-widget hidden">
       <button class="due-widget-header" id="due-widget-toggle">
@@ -92,6 +99,28 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
         New collection
       </button>
+    </section>
+
+    <!-- search view: all collections, tags, filters -->
+    <section id="search-view" class="search-view hidden">
+      <header class="search-head">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="search-q" type="search" placeholder="Search tasks and notes in all collections…" autocomplete="off" spellcheck="false">
+          <button class="btn-ghost" id="search-close" title="Close (Esc)">Close</button>
+        </div>
+        <div class="seg-group search-status" id="search-status">
+          <button class="seg-btn active" data-val="all">All</button>
+          <button class="seg-btn" data-val="open">Open</button>
+          <button class="seg-btn" data-val="today">Today</button>
+          <button class="seg-btn" data-val="overdue">Overdue</button>
+          <button class="seg-btn" data-val="nodate">No date</button>
+          <button class="seg-btn" data-val="done">Done</button>
+        </div>
+        <div id="search-tags" class="search-tags"></div>
+      </header>
+      <div id="search-summary" class="search-summary"></div>
+      <div id="search-results" class="search-results"></div>
     </section>
 
     <!-- collection view -->
@@ -276,6 +305,7 @@
   </div>
 </div>
 
+<datalist id="tag-options"></datalist>
 <div id="toast" class="toast-stack"></div>
 
 <script src="/static/js/app.js"></script>

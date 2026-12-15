@@ -48,6 +48,8 @@ Then open **http://localhost:8000** in your browser.
 - **Attachments** – images, PDFs, audio files, any file type
 - **Audio recording** – built-in microphone capture
 - **Subtasks** – any number under a task (any depth), counter 2/5, collapse; a task is completed only when all its subtasks are done (or together with them, after a prompt). Tab / Shift+Tab in a title nests / un-nests a task
+- **Search & filters** (Ctrl+K) – one screen for all collections: words from titles and descriptions (any case, Cyrillic included), status filter All / Open / Today / Overdue / No date / Done, filter by tag; click a result to jump to the item
+- **Tags** – on tasks and notes (`#tag` chips, suggestions from existing tags); click a tag to see everything with it
 - **Drag & drop reordering**
 - **Auto-save** – every change is persisted within 400ms
 - **Optimistic UI** – never blocks waiting for the server

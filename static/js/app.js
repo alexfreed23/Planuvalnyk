@@ -37,6 +37,9 @@ const state = {
   newCol:  { emoji: EMOJIS[0], color: PALETTE[0], type: 'tasks' },
   style:   { item: null, draft: defaultStyle() },
   moveItemId: null,
+  allTags:    [],         // [{tag, count}] — для підказок і фільтра
+  tagEditFor: null,       // id елемента, у якого відкрите поле «+ tag»
+  search:     { q: '', tag: '', status: 'all', token: 0, timer: null },
 };
 
 function defaultStyle() {
@@ -315,7 +318,7 @@ $('#btn-toggle-archived').onclick = async () => {
 
 // ── Open collection ──────────────────────────────────────
 async function openCollection(id) {
-  if (state.activeId === id) return;
+  if (state.activeId === id) { if (isSearchOpen()) showView('col'); return; }
 
   // If we're currently viewing archived and this ID isn't in the visible list,
   // find it in either cache
@@ -326,8 +329,7 @@ async function openCollection(id) {
   const col = findCollection(id);
   if (!col) return;
 
-  $('#empty-view').classList.add('hidden');
-  $('#col-view').classList.remove('hidden');
+  showView('col');
   renderCollectionHeader(col);
   await loadItems();
 }
@@ -563,9 +565,11 @@ function buildItem(item) {
     body.appendChild(desc);
   }
 
-  // ── task-specific meta row (due date + completion timestamp) ──
+  // ── task-specific meta row (due date + completion timestamp + tags) ──
   if (item.type === 'task') {
     body.appendChild(buildTaskMeta(item));
+  } else if (item.type === 'note') {
+    body.appendChild(h('div', { class: 'item-meta' }, ...buildTagChips(item)));
   }
 
   row.appendChild(body);
@@ -675,6 +679,7 @@ function buildTaskMeta(item) {
     ));
   }
 
+  for (const el of buildTagChips(item)) meta.appendChild(el);
   return meta;
 }
 
@@ -1309,6 +1314,231 @@ async function saveOrder() {
   try { await api('POST', '/items/reorder', ids); } catch {}
 }
 
+// ╔══ TAGS ════════════════════════════════════════════════╗
+// Tags live on tasks and notes. Click a tag — see everything with it across collections.
+async function loadTags() {
+  try {
+    state.allTags = await api('GET', '/tags');
+    const dl = $('#tag-options');
+    dl.innerHTML = '';
+    for (const t of state.allTags) dl.appendChild(h('option', { value: t.tag }));
+    if (isSearchOpen()) renderSearchTags();
+  } catch {}
+}
+
+function buildTagChips(item) {
+  const out = [];
+  for (const t of (item.tags || [])) {
+    out.push(h('span', {
+      class: 'item-meta-chip tag-chip',
+      title: `Show everything tagged #${t}`,
+      onclick: () => openSearch({ q: '', tag: t, status: 'all' }),
+    }, '#' + t, h('button', {
+      class: 'tag-x', title: 'Remove tag',
+      onclick: e => { e.stopPropagation(); saveTags(item, item.tags.filter(x => x !== t)); },
+    }, iconSVG('x', 9))));
+  }
+  if (state.tagEditFor === item.id) {
+    const input = h('input', {
+      class: 'tag-input', placeholder: 'tag…', maxLength: 30,
+      onkeydown: e => {
+        if (e.key === 'Enter' || e.key === ',') {
+          e.preventDefault();
+          const v = input.value.trim().replace(/^#/, '');
+          if (v) saveTags(item, [...(item.tags || []), v], true);
+          else closeTagEditor(item);
+        } else if (e.key === 'Escape') { e.stopPropagation(); closeTagEditor(item); }
+      },
+      onblur: () => setTimeout(() => {
+        if (state.tagEditFor !== item.id || !input.isConnected) return;
+        const v = input.value.trim().replace(/^#/, '');
+        if (v) saveTags(item, [...(item.tags || []), v]); else closeTagEditor(item);
+      }, 120),
+    });
+    input.setAttribute('list', 'tag-options');
+    out.push(input);
+    setTimeout(() => input.focus(), 0);
+  } else {
+    out.push(h('button', {
+      class: 'item-meta-chip tag-add', title: 'Add tag',
+      onclick: () => { state.tagEditFor = item.id; rerenderMeta(item); },
+    }, iconSVG('tag', 11), 'Tag'));
+  }
+  return out;
+}
+
+function rerenderMeta(item) {
+  const card = $(`.item[data-id="${item.id}"]`);
+  const meta = card && $(':scope > .item-row .item-meta', card);
+  if (!meta) return;
+  meta.replaceWith(item.type === 'task' ? buildTaskMeta(item) : h('div', { class: 'item-meta' }, ...buildTagChips(item)));
+}
+function closeTagEditor(item) {
+  if (state.tagEditFor === item.id) state.tagEditFor = null;
+  rerenderMeta(item);
+}
+
+async function saveTags(item, tags, keepEditing = false) {
+  try {
+    const row = await api('PUT', `/items/${item.id}`, { tags });
+    item.tags = row.tags;
+  } catch (e) {
+    toast(String(e.message).startsWith('400') ? 'Too many tags (20 at most)' : 'Could not save tags', 'err');
+  }
+  state.tagEditFor = keepEditing ? item.id : null;
+  rerenderMeta(item);
+  loadTags();
+}
+
+// ╔══ SEARCH & FILTERS ════════════════════════════════════╗
+// One screen for all collections: text (title + description), status filter and a tag.
+const isSearchOpen = () => !$('#search-view').classList.contains('hidden');
+
+function showView(name) {
+  $('#search-view').classList.toggle('hidden', name !== 'search');
+  $('#col-view').classList.toggle('hidden', name !== 'col');
+  $('#empty-view').classList.toggle('hidden', name !== 'empty');
+  $('#btn-search').classList.toggle('active', name === 'search');
+}
+
+function openSearch(opts = {}) {
+  Object.assign(state.search, opts);
+  showView('search');
+  $('#search-q').value = state.search.q;
+  setSegActive('search-status', state.search.status);
+  renderSearchTags();
+  loadTags();
+  runSearch();
+  setTimeout(() => $('#search-q').focus(), 0);
+}
+
+function closeSearch() {
+  showView(state.activeId && findCollection(state.activeId) ? 'col' : 'empty');
+}
+
+function renderSearchTags() {
+  const box = $('#search-tags');
+  box.innerHTML = '';
+  if (!state.allTags.length) {
+    box.appendChild(h('span', { class: 'search-hint' }, 'No tags yet — add one with the tag button on any task or note.'));
+    return;
+  }
+  for (const t of state.allTags) {
+    const on = state.search.tag === t.tag;
+    box.appendChild(h('button', {
+      class: 'tag-filter' + (on ? ' active' : ''),
+      onclick: () => { state.search.tag = on ? '' : t.tag; renderSearchTags(); runSearch(); },
+    }, '#' + t.tag, h('span', { class: 'tag-count' }, String(t.count))));
+  }
+}
+
+function runSearch(delay = 0) {
+  clearTimeout(state.search.timer);
+  state.search.timer = setTimeout(async () => {
+    const token = ++state.search.token;
+    const { q, tag, status } = state.search;
+    const qs = new URLSearchParams({ q, tag, status });
+    try {
+      const res = await api('GET', `/search?${qs}`);
+      if (token === state.search.token) renderSearchResults(res);
+    } catch { toast('Search failed', 'err'); }
+  }, delay);
+}
+
+function highlight(text, terms) {
+  const frag = document.createDocumentFragment();
+  if (!terms.length || !text) { frag.append(text || ''); return frag; }
+  const re = new RegExp('(' + terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'giu');
+  for (const part of text.split(re)) {
+    if (!part) continue;
+    frag.append(terms.some(t => t.toLowerCase() === part.toLowerCase()) ? h('mark', null, part) : part);
+  }
+  return frag;
+}
+
+const STATUS_LABEL = { all: '', open: 'open', today: 'due today', overdue: 'overdue', nodate: 'without a date', done: 'done', due: 'due today or overdue' };
+
+function renderSearchResults(res) {
+  const { q, tag, status } = state.search;
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = $('#search-results');
+  list.innerHTML = '';
+  const what = [STATUS_LABEL[status] && `${STATUS_LABEL[status]} tasks`, tag && `#${tag}`, q && `“${q}”`].filter(Boolean).join(' · ');
+  $('#search-summary').textContent = res.total
+    ? `${res.total} found${what ? ' — ' + what : ''}${res.total > res.items.length ? ` (showing first ${res.items.length})` : ''}`
+    : '';
+  if (!res.items.length) {
+    list.appendChild(h('div', { class: 'items-empty' },
+      what ? 'Nothing found. Try other words, another filter or remove the tag.' : 'Nothing here yet.'));
+    return;
+  }
+  for (const it of res.items) {
+    const isTask = it.type === 'task';
+    const meta = h('div', { class: 'item-meta' },
+      h('span', { class: 'item-meta-chip res-col' }, `${it.collection_icon || '📋'} ${it.collection_title}`),
+      it.parent_title ? h('span', { class: 'item-meta-chip' }, iconSVG('subtask', 11), it.parent_title) : null,
+      isTask && it.due_date ? h('span', {
+        class: 'item-meta-chip' + (it.urgency === 'today' ? ' due-today' : it.urgency === 'overdue' ? ' due-overdue' : ''),
+      }, iconSVG('calendar', 11), (it.urgency === 'overdue' ? 'Overdue · ' : '') + formatDueLabel(it.due_date.slice(0, 10))) : null,
+      ...(it.tags || []).map(t => h('span', {
+        class: 'item-meta-chip tag-chip' + (t === tag ? ' active' : ''),
+        onclick: e => { e.stopPropagation(); state.search.tag = t; renderSearchTags(); runSearch(); },
+      }, '#' + t)),
+    );
+    list.appendChild(h('div', {
+      class: 'search-result' + (isTask && it.done ? ' is-done' : ''),
+      onclick: () => revealItem(it.collection_id, it.id),
+    },
+      h('div', { class: 'res-kind' + (isTask && it.done ? ' done' : '') + (isTask ? '' : ' plain') },
+        isTask ? iconSVG('check', 11) : it.type === 'note' ? iconSVG('note', 12) : iconSVG('hash', 12)),
+      h('div', { class: 'res-body' },
+        h('div', { class: 'res-title' }, highlight(it.title || '(Untitled)', terms)),
+        it.snippet ? h('div', { class: 'res-snippet' }, highlight(it.snippet, terms)) : null,
+        meta,
+      ),
+    ));
+  }
+}
+
+async function revealItem(colId, itemId) {
+  await openCollection(colId);
+  if (state.activeId !== colId) return;
+  // unfold collapsed parents so the item is visible
+  let changed = false;
+  for (let p = state.items.find(i => i.id === itemId)?.parent_id; p; p = state.items.find(i => i.id === p)?.parent_id) {
+    if (collapsed.has(p)) { setCollapsed(p, false); changed = true; }
+  }
+  if (changed) renderItems();
+  const card = $(`.item[data-id="${itemId}"]`);
+  if (!card) return;
+  card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  card.classList.add('flash');
+  setTimeout(() => card.classList.remove('flash'), 1800);
+}
+
+$('#btn-search').onclick = () => openSearch();
+$('#search-close').onclick = closeSearch;
+$('#search-q').addEventListener('input', e => { state.search.q = e.target.value.trim(); runSearch(220); });
+$('#search-status').addEventListener('click', e => {
+  const b = e.target.closest('.seg-btn'); if (!b) return;
+  state.search.status = b.dataset.val;
+  setSegActive('search-status', b.dataset.val);
+  runSearch();
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K' || e.code === 'KeyK')) {
+    e.preventDefault();
+    if (isSearchOpen()) $('#search-q').select(); else openSearch();
+  } else if (e.key === 'Escape' && isSearchOpen() && !$$('.modal-overlay:not(.hidden)').length) {
+    closeSearch();
+  }
+});
+// «Due today» header: right-click / middle — not obvious; a small link inside the widget is clearer
+$('#due-list').before(h('button', {
+  class: 'due-all-link',
+  onclick: () => openSearch({ q: '', tag: '', status: 'due' }),
+}, 'Show in search →'));
+
 // ╔══ ICONS ═══════════════════════════════════════════════╗
 const ICONS = {
   plus:      '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
@@ -1323,6 +1553,7 @@ const ICONS = {
   trash:     '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/>',
   x:         '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
   calendar:  '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+  tag:       '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
   move:      '<polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/>',
 };
 function iconSVG(name, size = 14) {
@@ -1344,3 +1575,4 @@ setInterval(loadDueToday, 5 * 60 * 1000);
 
 // ╔══ BOOT ════════════════════════════════════════════════╗
 loadCollections();
+loadTags();
