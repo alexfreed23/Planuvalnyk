@@ -16,7 +16,7 @@ from pathlib import Path
 APP_NAME = "Planuvalnyk"
 APP_ID = "planuvalnyk"
 LEGACY_NAME = "OHoLex"          # стара назва програми (до 2.2.5): %APPDATA%\OHoLex, oholex.db
-APP_VERSION = "2.2.7"
+APP_VERSION = "2.2.8"
 
 FROZEN = getattr(sys, "frozen", False)
 CODE_DIR = Path(__file__).resolve().parent
