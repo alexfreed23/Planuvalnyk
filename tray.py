@@ -247,20 +247,27 @@ def _backup_now(icon=None, item=None):
         notify("Не вдалося створити резервну копію — див. журнал")
 
 
+def _restore_action(name: str):
+    """Дія пункту меню. pystray приймає функції лише з 0–2 параметрами (icon, item) —
+    ім'я копії передаємо через замикання, а не параметром за замовчуванням."""
+    def act(icon, item):
+        try:
+            import backup
+            backup.restore_backup(name)
+            notify(f"Відновлено з копії {name}. Оновіть сторінку програми.")
+        except Exception:
+            log.exception("Відновлення не вдалося")
+            notify("Не вдалося відновити — див. журнал")
+    return act
+
+
 def _restore_items():
     """Підменю «Відновити з копії»: 7 найновіших копій."""
     import pystray
     import backup
     items = []
     for b in backup.list_backups()[:7]:
-        def act(icon, item, name=b["name"]):
-            try:
-                backup.restore_backup(name)
-                notify(f"Відновлено з копії {name}. Оновіть сторінку програми.")
-            except Exception:
-                log.exception("Відновлення не вдалося")
-                notify("Не вдалося відновити — див. журнал")
-        items.append(pystray.MenuItem(b["name"][7:-4].replace("_", " "), act))
+        items.append(pystray.MenuItem(b["name"][7:-4].replace("_", " "), _restore_action(b["name"])))
     return items or [pystray.MenuItem("Копій ще немає", None, enabled=False)]
 
 

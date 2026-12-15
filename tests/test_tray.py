@@ -108,3 +108,20 @@ def test_open_in_browser_menu_always_uses_browser(opened):
 def test_broken_settings_file_falls_back_to_window(opened):
     tray.SETTINGS_FILE.write_text("{не json", encoding="utf-8")
     assert tray.app_window_mode() is True
+
+
+def test_restore_menu_with_backups(monkeypatch):
+    """Меню «Відновити з копії», коли копії є: pystray не має відкидати дії (падіння 2.2.2–2.2.3)."""
+    import pystray
+    import backup
+    names = ["oholex_2026-12-15_095407.zip", "oholex_2026-12-14_080000.zip"]
+    monkeypatch.setattr(backup, "list_backups", lambda: [{"name": n} for n in names])
+    restored = []
+    monkeypatch.setattr(backup, "restore_backup", lambda n: restored.append(n))
+    monkeypatch.setattr(tray, "notify", lambda text: None)
+    items = tray._restore_items()
+    assert [i.text for i in items] == ["2026-12-15 095407", "2026-12-14 080000"]
+    menu = pystray.Menu(*items)
+    assert len(list(menu.items)) == 2          # саме тут падало: _assert_action
+    items[0](None)                             # клік по першому пункту
+    assert restored == [names[0]]
