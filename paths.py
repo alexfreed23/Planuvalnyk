@@ -15,7 +15,7 @@ from pathlib import Path
 
 APP_NAME = "OHoLex"
 APP_ID = "oholex"
-APP_VERSION = "2.2.3"
+APP_VERSION = "2.2.4"
 
 FROZEN = getattr(sys, "frozen", False)
 CODE_DIR = Path(__file__).resolve().parent
