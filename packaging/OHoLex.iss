@@ -1,6 +1,6 @@
 ﻿; Інсталятор OHoLex (Inno Setup 6/7). Збирається через build.py (передає /DAppVersion).
 #ifndef AppVersion
-  #define AppVersion "2.2.2"
+  #define AppVersion "2.2.3"
 #endif
 #define AppName "OHoLex"
 #define AppExe "OHoLex.exe"
