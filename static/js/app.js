@@ -79,13 +79,13 @@ function todayISO() {
 function formatDueLabel(iso) {
   if (!iso) return '';
   const today = todayISO();
-  if (iso === today) return 'Today';
-  const t = new Date();
-  const tomorrow = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
+  if (iso === today) return t('Today');
+  const nowD = new Date();
+  const tomorrow = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() + 1);
   const isoTom = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth()+1).padStart(2,'0')}-${String(tomorrow.getDate()).padStart(2,'0')}`;
-  if (iso === isoTom) return 'Tomorrow';
+  if (iso === isoTom) return t('Tomorrow');
   const date = new Date(iso + 'T00:00');
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return date.toLocaleDateString(LOCALE, { month: 'short', day: 'numeric' });
 }
 function dueUrgency(iso) {
   if (!iso) return null;
@@ -99,9 +99,9 @@ function formatCompletedAt(iso) {
   const d = new Date(iso);
   const today = new Date();
   const isToday = d.toDateString() === today.toDateString();
-  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  if (isToday) return `Today ${time}`;
-  const date = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const time = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  if (isToday) return t('Today {time}', { time });
+  const date = d.toLocaleDateString(LOCALE, { month: 'short', day: 'numeric' });
   return `${date} ${time}`;
 }
 
@@ -150,7 +150,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') $$('.modal-overlay:not(.hidden)').forEach(m => closeModal(m.id));
 });
 
-function confirmDialog(title, msg, okLabel = 'Delete', destructive = true) {
+function confirmDialog(title, msg, okLabel = t('Delete'), destructive = true) {
   return new Promise(resolve => {
     $('#cf-title').textContent = title;
     $('#cf-msg').textContent   = msg;
@@ -178,6 +178,12 @@ function applyTheme(t) {
 applyTheme(state.theme);
 $('#btn-theme').onclick = () => applyTheme(state.theme === 'dark' ? 'light' : 'dark');
 
+// ── Language ─────────────────────────────────────────────
+applyI18n();
+$('#btn-lang').textContent = LANG === 'uk' ? 'UA' : 'EN';
+$('#btn-lang').onclick = () => setLang(LANG === 'uk' ? 'en' : 'uk');
+fetch('/api/health').then(r => r.json()).then(j => { $('#app-version').textContent = `v${j.version} · 100% local`; }).catch(() => {});
+
 // ╔══ COLLECTIONS ═════════════════════════════════════════╗
 
 async function loadCollections() {
@@ -193,7 +199,7 @@ async function loadCollections() {
     renderDueWidget();
   } catch (e) {
     console.error('loadCollections', e);
-    toast('Could not load collections', 'err');
+    toast(t('Could not load collections'), 'err');
   }
 }
 
@@ -201,13 +207,13 @@ function renderSidebar() {
   const list = $('#col-list');
   const cols = state.showArchived ? state.archivedCache : state.collections;
   list.innerHTML = '';
-  $('#section-title').textContent = state.showArchived ? 'Archived' : 'Collections';
+  $('#section-title').textContent = t(state.showArchived ? 'Archived' : 'Collections');
   $('#btn-toggle-archived').classList.toggle('active', state.showArchived);
 
   if (cols.length === 0) {
     list.appendChild(h('div', {
       style: { padding: '20px 11px', fontSize: '12.5px', color: 'var(--text3)', textAlign: 'center' }
-    }, state.showArchived ? 'No archived collections' : 'No collections yet'));
+    }, t(state.showArchived ? 'No archived collections' : 'No collections yet')));
     return;
   }
 
@@ -216,8 +222,8 @@ function renderSidebar() {
     const done  = col.done_count || 0;
     const due   = col.due_today_count || 0;
     let meta;
-    if (col.type === 'notes')       meta = 'Notes';
-    else if (total === 0)            meta = 'Empty';
+    if (col.type === 'notes')       meta = t('Notes');
+    else if (total === 0)            meta = t('Empty');
     else                             meta = `${done}/${total}`;
 
     const badge = due > 0
@@ -256,8 +262,8 @@ function renderDueWidget() {
   widget.classList.toggle('expanded', state.dueExpanded);
 
   const label = overdueCount > 0
-    ? (items.length === overdueCount ? 'Overdue' : `Overdue + Today`)
-    : 'Due today';
+    ? t(items.length === overdueCount ? 'Overdue' : 'Overdue + Today')
+    : t('Due today');
   $('#due-count').textContent = String(items.length);
   $('.due-label').textContent = label;
 
@@ -265,7 +271,7 @@ function renderDueWidget() {
   listEl.innerHTML = '';
   for (const it of items) {
     const isOverdue = it.urgency === 'overdue';
-    const dateLbl = isOverdue ? `Overdue · ${formatDueLabel(it.due_date)}` : 'Today';
+    const dateLbl = isOverdue ? t('Overdue · {date}', { date: formatDueLabel(it.due_date) }) : t('Today');
     listEl.appendChild(h('div', {
       class: 'due-item',
       onclick: () => {
@@ -277,7 +283,7 @@ function renderDueWidget() {
     },
       h('span', { class: 'due-item-icon' }, it.collection_icon || '📋'),
       h('div', { class: 'due-item-body' },
-        h('div', { class: 'due-item-title' }, it.title || '(Untitled)'),
+        h('div', { class: 'due-item-title' }, it.title || t('(Untitled)')),
         h('div', { class: 'due-item-meta' + (isOverdue ? ' overdue' : '') },
           `${it.collection_title} · ${dateLbl}`),
       ),
@@ -345,11 +351,11 @@ function renderCollectionHeader(col) {
   const meta = $('#col-head-meta');
   meta.innerHTML = '';
   meta.appendChild(h('span', null,
-    col.type === 'tasks' ? 'Task list' :
-    col.type === 'notes' ? 'Notes'     : 'Mixed (tasks + notes)'
+    t(col.type === 'tasks' ? 'Task list' :
+      col.type === 'notes' ? 'Notes'     : 'Mixed (tasks + notes)')
   ));
   if (col.archived) {
-    meta.appendChild(h('span', { class: 'archived-badge' }, '📦 Archived'));
+    meta.appendChild(h('span', { class: 'archived-badge' }, t('📦 Archived')));
   }
 
   const titleEl = $('#col-head-title');
@@ -357,7 +363,7 @@ function renderCollectionHeader(col) {
   titleEl.dataset.collectionId = col.id;
 
   // Archive / Unarchive button label
-  $('#archive-btn-text').textContent = col.archived ? 'Unarchive' : 'Archive';
+  $('#archive-btn-text').textContent = t(col.archived ? 'Unarchive' : 'Archive');
 
   // add buttons
   const ab = $('#add-btns');
@@ -366,8 +372,8 @@ function renderCollectionHeader(col) {
     class: 'btn-add',
     onclick: () => addItem(type),
   }, label));
-  if (col.type !== 'notes') { addType('+ Task', 'task'); addType('# Heading', 'heading'); }
-  if (col.type !== 'tasks') { addType('+ Note', 'note'); }
+  if (col.type !== 'notes') { addType(t('+ Task'), 'task'); addType(t('# Heading'), 'heading'); }
+  if (col.type !== 'tasks') { addType(t('+ Note'), 'note'); }
 }
 
 // ── Items ────────────────────────────────────────────────
@@ -383,7 +389,7 @@ async function loadItems() {
   } catch (e) {
     if (token === state.loadingItemsToken) {
       console.error('loadItems', e);
-      toast('Could not load items', 'err');
+      toast(t('Could not load items'), 'err');
     }
   }
 }
@@ -393,7 +399,7 @@ function renderItems() {
   list.innerHTML = '';
   if (state.items.length === 0) {
     list.appendChild(h('div', { class: 'items-empty' },
-      'No items yet — use the buttons above to add tasks or notes.'));
+      t('No items yet — use the buttons above to add tasks or notes.')));
     return;
   }
   const frag = document.createDocumentFragment();
@@ -435,7 +441,7 @@ async function setParent(item, parentId) {
   try {
     await api('PUT', `/items/${item.id}`, { parent_id: parentId || '' });
   } catch (e) {
-    toast(String(e.message).includes('400') ? 'Can\'t nest the task there' : 'Could not change nesting', 'err');
+    toast(t(String(e.message).includes('400') ? "Can't nest the task there" : 'Could not change nesting'), 'err');
     return;
   }
   item.parent_id = parentId || null;
@@ -454,7 +460,7 @@ async function setParent(item, parentId) {
 function indentItem(item) {
   const siblings = item.parent_id ? childrenOf(item.parent_id) : rootItems();
   const prev = siblings.slice(0, siblings.indexOf(item)).reverse().find(s => s.type === 'task');
-  if (!prev) { toast('No task above to nest under'); return; }
+  if (!prev) { toast(t('No task above to nest under')); return; }
   setParent(item, prev.id);
 }
 
@@ -535,9 +541,9 @@ function buildItem(item) {
     class: 'item-title' + (item.done ? ' done' : ''),
     value: item.title || '',
     rows:  1,
-    placeholder: item.type === 'heading' ? 'Heading…'
+    placeholder: t(item.type === 'heading' ? 'Heading…'
               : item.type === 'note'    ? 'Note title…'
-              :                            'New task…',
+              :                            'New task…'),
     oninput: e => { autoH(e.target); scheduleSave(item, { title: e.target.value }); },
     onkeydown: e => {
       if (e.key === 'Enter' && !e.shiftKey && item.type === 'task') {
@@ -557,7 +563,7 @@ function buildItem(item) {
     const desc = h('div', {
       class: 'item-desc',
       contentEditable: 'true',
-      dataset: { ph: item.type === 'note' ? 'Note content…' : 'Description…' },
+      dataset: { ph: t(item.type === 'note' ? 'Note content…' : 'Description…') },
       innerHTML: item.content || '',
       oninput: e => scheduleSave(item, { content: e.target.innerHTML }),
     });
@@ -577,17 +583,17 @@ function buildItem(item) {
   // actions
   const actions = h('div', { class: 'item-actions' });
   if (item.type === 'task') {
-    actions.appendChild(iconBtn('Add subtask', 'subtask', () => addItem('task', item.id)));
+    actions.appendChild(iconBtn(t('Add subtask'), 'subtask', () => addItem('task', item.id)));
   }
   if (item.type !== 'heading') {
-    actions.appendChild(iconBtn('Format', 'type', () => openStyleModal(item)));
-    actions.appendChild(iconBtn('Move to…', 'move', () => openMoveModal(item)));
-    actions.appendChild(iconBtn('Attach file', 'paperclip', () => fileInput.click()));
-    const recBtn = iconBtn('Record audio', 'mic', () => toggleRecording(item.id, recBtn));
+    actions.appendChild(iconBtn(t('Format'), 'type', () => openStyleModal(item)));
+    actions.appendChild(iconBtn(t('Move to…'), 'move', () => openMoveModal(item)));
+    actions.appendChild(iconBtn(t('Attach file'), 'paperclip', () => fileInput.click()));
+    const recBtn = iconBtn(t('Record audio'), 'mic', () => toggleRecording(item.id, recBtn));
     recBtn.dataset.recBtn = item.id;
     actions.appendChild(recBtn);
   }
-  actions.appendChild(iconBtn('Delete', 'trash', () => deleteItem(item), true));
+  actions.appendChild(iconBtn(t('Delete'), 'trash', () => deleteItem(item), true));
   row.appendChild(actions);
   card.appendChild(row);
 
@@ -619,14 +625,14 @@ function buildTaskMeta(item) {
     const isCollapsed = collapsed.has(item.id);
     meta.appendChild(h('button', {
       class: 'item-meta-chip subtask-count' + (doneKids === kids.length ? ' all-done' : ''),
-      title: (isCollapsed ? 'Show' : 'Hide') + ' subtasks',
+      title: t(isCollapsed ? 'Show subtasks' : 'Hide subtasks'),
       onclick: () => { setCollapsed(item.id, !isCollapsed); rerenderCard(item); },
     }, iconSVG('subtask', 11), `${doneKids}/${kids.length}`, h('span', { class: 'chev' }, isCollapsed ? '▸' : '▾')));
   }
 
   // Due date chip
   const urg = !item.done ? dueUrgency(item.due_date) : null;
-  const dueLabel = item.due_date ? formatDueLabel(item.due_date) : 'Add date';
+  const dueLabel = item.due_date ? formatDueLabel(item.due_date) : t('Add date');
   const dueChipClass = 'item-meta-chip'
     + (urg === 'today'   ? ' due-today'   : '')
     + (urg === 'overdue' ? ' due-overdue' : '');
@@ -648,7 +654,7 @@ function buildTaskMeta(item) {
 
   const dueChip = h('label', {
     class: dueChipClass,
-    title: item.due_date ? 'Change due date' : 'Set due date',
+    title: t(item.due_date ? 'Change due date' : 'Set due date'),
     onclick: e => {
       // showPicker() gives instant native picker on Chromium
       try { dateInput.showPicker(); } catch {}
@@ -665,7 +671,7 @@ function buildTaskMeta(item) {
   if (item.due_date) {
     meta.appendChild(h('button', {
       class: 'item-meta-chip',
-      title: 'Remove due date',
+      title: t('Remove due date'),
       style: { padding: '2px 6px' },
       onclick: () => setDueDate(item, null),
     }, iconSVG('x', 10)));
@@ -675,7 +681,7 @@ function buildTaskMeta(item) {
   if (item.done && item.completed_at) {
     meta.appendChild(h('span', { class: 'item-meta-chip completed' },
       iconSVG('check', 11),
-      `Completed · ${formatCompletedAt(item.completed_at)}`
+      t('Completed · {when}', { when: formatCompletedAt(item.completed_at) })
     ));
   }
 
@@ -693,9 +699,9 @@ async function setDueDate(item, value) {
     syncSidebarCounts();
     // refresh due widget
     loadDueToday();
-    toast(value ? `Due ${formatDueLabel(value)}` : 'Due date removed');
+    toast(value ? t('Due {date}', { date: formatDueLabel(value) }) : t('Due date removed'));
   } catch (e) {
-    toast('Could not update date', 'err');
+    toast(t('Could not update date'), 'err');
   }
 }
 
@@ -777,8 +783,8 @@ async function handleFiles(itemId, input) {
       if (row) row.insertBefore(buildChip(att, itemId), row.querySelector('input'));
       const it = state.items.find(i => i.id === itemId);
       if (it) (it.attachments ||= []).push(att);
-      toast(`Uploaded: ${file.name}`);
-    } catch (e) { toast(`Failed: ${file.name}${typeof e === 'string' && e ? ' — ' + e : ''}`, 'err'); }
+      toast(t('Uploaded: {name}', { name: file.name }));
+    } catch (e) { toast(t('Failed: {name}', { name: file.name }) + (typeof e === 'string' && e ? ' — ' + e : ''), 'err'); }
   }
   input.value = '';
 }
@@ -789,8 +795,8 @@ async function deleteAttachment(attId, itemId) {
     $(`[data-att-id="${attId}"]`)?.remove();
     const it = state.items.find(i => i.id === itemId);
     if (it) it.attachments = (it.attachments || []).filter(a => a.id !== attId);
-    toast('Attachment removed');
-  } catch { toast('Could not delete attachment', 'err'); }
+    toast(t('Attachment removed'));
+  } catch { toast(t('Could not delete attachment'), 'err'); }
 }
 
 function openViewer(att) {
@@ -801,8 +807,8 @@ function openViewer(att) {
   if      (att.mime_type.startsWith('image/'))  body.innerHTML = `<img src="${url}" style="max-width:100%;border-radius:10px">`;
   else if (att.mime_type.startsWith('audio/'))  body.innerHTML = `<audio controls src="${url}" style="width:100%;margin:16px 0;accent-color:var(--accent)"></audio>`;
   else if (att.mime_type === 'application/pdf') body.innerHTML = `<iframe src="${url}" style="width:100%;height:520px;border:none;border-radius:10px"></iframe>`;
-  else                                          body.innerHTML = `<p style="color:var(--text2);margin-bottom:14px">No preview available for this file type.</p>`;
-  body.innerHTML += `<div style="margin-top:14px;text-align:center"><a href="${url}" download="${esc(att.original_name)}" style="display:inline-flex;align-items:center;gap:8px;padding:10px 18px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);text-decoration:none;font-size:13px;font-weight:500">⬇ Download</a></div>`;
+  else                                          body.innerHTML = `<p style="color:var(--text2);margin-bottom:14px">${esc(t('No preview available for this file type.'))}</p>`;
+  body.innerHTML += `<div style="margin-top:14px;text-align:center"><a href="${url}" download="${esc(att.original_name)}" style="display:inline-flex;align-items:center;gap:8px;padding:10px 18px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);text-decoration:none;font-size:13px;font-weight:500">${esc(t('⬇ Download'))}</a></div>`;
   openModal('m-viewer');
 }
 
@@ -819,7 +825,7 @@ async function toggleRecording(itemId, btnEl) {
     const recorder = new MediaRecorder(stream);
     state.rec = { active: true, itemId, recorder, stream };
     btnEl.classList.add('rec-active');
-    toast('🔴 Recording… click mic to stop');
+    toast(t('🔴 Recording… click mic to stop'));
     recorder.ondataavailable = e => chunks.push(e.data);
     recorder.onstop = async () => {
       stream.getTracks().forEach(t => t.stop());
@@ -835,11 +841,11 @@ async function toggleRecording(itemId, btnEl) {
         if (row) row.insertBefore(buildChip(att, itemId), row.querySelector('input'));
         const it = state.items.find(i => i.id === itemId);
         if (it) (it.attachments ||= []).push(att);
-        toast('Recording saved');
-      } catch { toast('Could not save recording', 'err'); }
+        toast(t('Recording saved'));
+      } catch { toast(t('Could not save recording'), 'err'); }
     };
     recorder.start();
-  } catch { toast('Microphone access denied', 'err'); }
+  } catch { toast(t('Microphone access denied'), 'err'); }
 }
 
 // ── Item CRUD ────────────────────────────────────────────
@@ -855,7 +861,7 @@ async function addItem(type, parentId = null) {
       syncSidebarCounts();
       loadDueToday();
       focusTitle(item.id);
-    } catch { toast('Could not create subtask', 'err'); }
+    } catch { toast(t('Could not create subtask'), 'err'); }
     return;
   }
   try {
@@ -871,7 +877,7 @@ async function addItem(type, parentId = null) {
     card.querySelector('.item-title')?.focus();
     renderProgress();
     syncSidebarCounts();
-  } catch { toast('Could not create item', 'err'); }
+  } catch { toast(t('Could not create item'), 'err'); }
 }
 
 const saveDebouncer = new Map();
@@ -895,9 +901,7 @@ async function toggleDone(item, checkEl, titleEl) {
   const body = { done: !item.done };
   const open = kids.filter(k => !k.done);
   if (body.done && open.length) {
-    const ok = await confirmDialog('Complete subtasks too?',
-      `${open.length} subtask${open.length === 1 ? ' is' : 's are'} not done yet. A task can be completed only when all its subtasks are done. Mark ${open.length === 1 ? 'it' : 'them all'} as done?`,
-      'Complete all', false);
+    const ok = await confirmDialog(t('Complete subtasks too?'), TX.openSubtasks(open.length), t('Complete all'), false);
     if (!ok) return;
     body.with_subtasks = true;
   }
@@ -949,9 +953,9 @@ function toggleDoneSimple(item, checkEl, titleEl) {
 
 async function deleteItem(item) {
   const subs = descendantsOf(item.id);
-  const ok = await confirmDialog('Delete item?', subs.length
-    ? `The task and its ${subs.length} subtask${subs.length === 1 ? '' : 's'} will be deleted. This action cannot be undone.`
-    : 'This action cannot be undone.', 'Delete');
+  const ok = await confirmDialog(t('Delete item?'), subs.length
+    ? TX.deleteWithSubtasks(subs.length)
+    : t('This action cannot be undone.'), t('Delete'));
   if (!ok) return;
   try {
     await api('DELETE', `/items/${item.id}`);
@@ -962,7 +966,7 @@ async function deleteItem(item) {
     renderProgress();
     syncSidebarCounts();
     loadDueToday();
-    toast('Item deleted');
+    toast(t('Item deleted'));
   } catch { toast('Could not delete', 'err'); }
 }
 
@@ -984,7 +988,7 @@ function openMoveModal(item) {
   if (eligible.length === 0) {
     list.appendChild(h('div', {
       style: { padding: '20px', textAlign: 'center', color: 'var(--text3)', fontSize: '13px' }
-    }, 'No compatible collections'));
+    }, t('No compatible collections')));
     openModal('m-move');
     return;
   }
@@ -1018,9 +1022,9 @@ async function moveItem(item, targetCollectionId) {
     // Update the target collection's counts silently
     await loadCollections();
     const targetCol = state.collections.find(c => c.id === targetCollectionId);
-    toast(`Moved to "${targetCol?.title || 'collection'}"`);
+    toast(t('Moved to "{title}"', { title: targetCol?.title || t('collection') }));
   } catch (e) {
-    toast('Could not move item', 'err');
+    toast(t('Could not move item'), 'err');
   }
 }
 
@@ -1036,9 +1040,9 @@ document.addEventListener('click', async e => {
     const col = findCollection(state.activeId);
     if (!col) return;
     const ok = await confirmDialog(
-      'Delete collection?',
-      `"${col.title}" and all its items will be permanently deleted.`,
-      'Delete collection'
+      t('Delete collection?'),
+      t('"{title}" and all its items will be permanently deleted.', { title: col.title }),
+      t('Delete collection')
     );
     if (!ok) return;
     try {
@@ -1051,7 +1055,7 @@ document.addEventListener('click', async e => {
       $('#empty-view').classList.remove('hidden');
       renderSidebar();
       loadDueToday();
-      toast('Collection deleted');
+      toast(t('Collection deleted'));
     } catch { toast('Could not delete', 'err'); }
     return;
   }
@@ -1081,7 +1085,7 @@ document.addEventListener('click', async e => {
           $('#col-view').classList.add('hidden');
           $('#empty-view').classList.remove('hidden');
         }
-        toast(`Archived "${col.title}"`);
+        toast(t('Archived "{title}"', { title: col.title }));
       } else {
         state.archivedCache = state.archivedCache.filter(c => c.id !== col.id);
         if (!state.collections.find(c => c.id === col.id)) state.collections.push(col);
@@ -1091,7 +1095,7 @@ document.addEventListener('click', async e => {
           $('#col-view').classList.add('hidden');
           $('#empty-view').classList.remove('hidden');
         }
-        toast(`Unarchived "${col.title}"`);
+        toast(t('Unarchived "{title}"', { title: col.title }));
       }
 
       renderSidebar();
@@ -1100,7 +1104,7 @@ document.addEventListener('click', async e => {
       console.log('[archive] done');
     } catch (err) {
       console.error('[archive] failed:', err);
-      toast('Could not archive: ' + (err.message || 'unknown'), 'err');
+      toast(t('Could not archive: {msg}', { msg: err.message || '?' }), 'err');
     }
     return;
   }
@@ -1117,18 +1121,47 @@ document.addEventListener('click', async e => {
     if (!id || newVal === savedValue) return;
     const col = findCollection(id);
     if (!col) return;
-    if (!newVal) { titleEl.textContent = savedValue || 'Untitled'; return; }
+    if (!newVal) { titleEl.textContent = savedValue || t('Untitled'); return; }
     try {
       await api('PUT', `/collections/${id}`, { title: newVal });
       col.title = newVal;
       renderSidebar();
-    } catch { titleEl.textContent = savedValue; toast('Could not rename', 'err'); }
+    } catch { titleEl.textContent = savedValue; toast(t('Could not rename'), 'err'); }
   });
   titleEl.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); titleEl.blur(); }
     if (e.key === 'Escape') { titleEl.textContent = savedValue; titleEl.blur(); }
   });
 }
+
+// ╔══ EXPORT / IMPORT ═════════════════════════════════════╗
+$('#btn-export-md').onclick = () => {
+  if (!state.activeId) return;
+  const a = h('a', { href: `/api/collections/${state.activeId}/export.md` });
+  document.body.appendChild(a); a.click(); a.remove();
+};
+$('#btn-print').onclick = () => {
+  if (state.activeId) window.open(`/api/collections/${state.activeId}/print?lang=${LANG}`, '_blank');
+};
+$('#btn-import').onclick = () => $('#import-file').click();
+$('#import-file').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const col = await api('POST', '/import/markdown', { text, filename: file.name });
+    if (state.showArchived) state.showArchived = false;
+    await loadCollections();
+    await openCollection(col.id);
+    loadTags();
+    toast(t('Imported "{title}": {n}', { title: col.title, n: TX.items(col.imported) }));
+  } catch (err) {
+    let msg = String(err.message || err);
+    try { msg = JSON.parse(msg.slice(msg.indexOf(':') + 1)).detail || msg; } catch {}
+    toast(t('Could not import: {msg}', { msg: t(msg) }), 'err');
+  }
+});
 
 // ╔══ NEW COLLECTION MODAL ════════════════════════════════╗
 function openNewColModal() {
@@ -1194,8 +1227,8 @@ $('#m-new-confirm').onclick = async () => {
       state.showArchived = false;
     }
     await openCollection(col.id);
-    toast('Collection created');
-  } catch { toast('Could not create collection', 'err'); }
+    toast(t('Collection created'));
+  } catch { toast(t('Could not create collection'), 'err'); }
   finally { btn.disabled = false; }
 };
 
@@ -1229,7 +1262,7 @@ function buildSwatches(sel, colors, current, onChange) {
     const isNone = (c === 'none' || c === 'default');
     grid.appendChild(h('div', {
       class: 'swatch' + (isNone ? ' none' : '') + (c === current ? ' sel' : ''),
-      title: c === 'none' ? 'None' : c === 'default' ? 'Default' : c,
+      title: c === 'none' ? t('None') : c === 'default' ? t('Default') : c,
       style: isNone ? {} : { background: c, color: c },
       onclick: e => {
         $$('.swatch', grid).forEach(x => x.classList.remove('sel'));
@@ -1269,8 +1302,8 @@ $('#s-apply').onclick = async () => {
     const oldCard = $(`.item[data-id="${item.id}"]`);
     if (oldCard) oldCard.replaceWith(buildItem(item));
     closeModal('m-style');
-    toast('Style applied');
-  } catch { toast('Could not save style', 'err'); }
+    toast(t('Style applied'));
+  } catch { toast(t('Could not save style'), 'err'); }
 };
 
 // ╔══ DRAG & DROP ═════════════════════════════════════════╗
@@ -1328,19 +1361,19 @@ async function loadTags() {
 
 function buildTagChips(item) {
   const out = [];
-  for (const t of (item.tags || [])) {
+  for (const tag of (item.tags || [])) {
     out.push(h('span', {
       class: 'item-meta-chip tag-chip',
-      title: `Show everything tagged #${t}`,
-      onclick: () => openSearch({ q: '', tag: t, status: 'all' }),
-    }, '#' + t, h('button', {
-      class: 'tag-x', title: 'Remove tag',
-      onclick: e => { e.stopPropagation(); saveTags(item, item.tags.filter(x => x !== t)); },
+      title: t('Show everything tagged #{tag}', { tag }),
+      onclick: () => openSearch({ q: '', tag, status: 'all' }),
+    }, '#' + tag, h('button', {
+      class: 'tag-x', title: t('Remove tag'),
+      onclick: e => { e.stopPropagation(); saveTags(item, item.tags.filter(x => x !== tag)); },
     }, iconSVG('x', 9))));
   }
   if (state.tagEditFor === item.id) {
     const input = h('input', {
-      class: 'tag-input', placeholder: 'tag…', maxLength: 30,
+      class: 'tag-input', placeholder: t('tag…'), maxLength: 30,
       onkeydown: e => {
         if (e.key === 'Enter' || e.key === ',') {
           e.preventDefault();
@@ -1360,9 +1393,9 @@ function buildTagChips(item) {
     setTimeout(() => input.focus(), 0);
   } else {
     out.push(h('button', {
-      class: 'item-meta-chip tag-add', title: 'Add tag',
+      class: 'item-meta-chip tag-add', title: t('Add tag'),
       onclick: () => { state.tagEditFor = item.id; rerenderMeta(item); },
-    }, iconSVG('tag', 11), 'Tag'));
+    }, iconSVG('tag', 11), t('Tag')));
   }
   return out;
 }
@@ -1383,7 +1416,7 @@ async function saveTags(item, tags, keepEditing = false) {
     const row = await api('PUT', `/items/${item.id}`, { tags });
     item.tags = row.tags;
   } catch (e) {
-    toast(String(e.message).startsWith('400') ? 'Too many tags (20 at most)' : 'Could not save tags', 'err');
+    toast(t(String(e.message).startsWith('400') ? 'Too many tags (20 at most)' : 'Could not save tags'), 'err');
   }
   state.tagEditFor = keepEditing ? item.id : null;
   rerenderMeta(item);
@@ -1420,7 +1453,7 @@ function renderSearchTags() {
   const box = $('#search-tags');
   box.innerHTML = '';
   if (!state.allTags.length) {
-    box.appendChild(h('span', { class: 'search-hint' }, 'No tags yet — add one with the tag button on any task or note.'));
+    box.appendChild(h('span', { class: 'search-hint' }, t('No tags yet — add one with the tag button on any task or note.')));
     return;
   }
   for (const t of state.allTags) {
@@ -1441,7 +1474,7 @@ function runSearch(delay = 0) {
     try {
       const res = await api('GET', `/search?${qs}`);
       if (token === state.search.token) renderSearchResults(res);
-    } catch { toast('Search failed', 'err'); }
+    } catch { toast(t('Search failed'), 'err'); }
   }, delay);
 }
 
@@ -1456,20 +1489,20 @@ function highlight(text, terms) {
   return frag;
 }
 
-const STATUS_LABEL = { all: '', open: 'open', today: 'due today', overdue: 'overdue', nodate: 'without a date', done: 'done', due: 'due today or overdue' };
+const STATUS_LABEL = { all: '', open: 'open tasks', today: 'tasks due today', overdue: 'overdue tasks', nodate: 'tasks without a date', done: 'done tasks', due: 'tasks due today or overdue' };
 
 function renderSearchResults(res) {
   const { q, tag, status } = state.search;
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   const list = $('#search-results');
   list.innerHTML = '';
-  const what = [STATUS_LABEL[status] && `${STATUS_LABEL[status]} tasks`, tag && `#${tag}`, q && `“${q}”`].filter(Boolean).join(' · ');
+  const what = [STATUS_LABEL[status] && t(STATUS_LABEL[status]), tag && `#${tag}`, q && `“${q}”`].filter(Boolean).join(' · ');
   $('#search-summary').textContent = res.total
-    ? `${res.total} found${what ? ' — ' + what : ''}${res.total > res.items.length ? ` (showing first ${res.items.length})` : ''}`
+    ? `${TX.found(res.total)}${what ? ' — ' + what : ''}${res.total > res.items.length ? t(' (showing first {n})', { n: res.items.length }) : ''}`
     : '';
   if (!res.items.length) {
     list.appendChild(h('div', { class: 'items-empty' },
-      what ? 'Nothing found. Try other words, another filter or remove the tag.' : 'Nothing here yet.'));
+      t(what ? 'Nothing found. Try other words, another filter or remove the tag.' : 'Nothing here yet.')));
     return;
   }
   for (const it of res.items) {
@@ -1479,7 +1512,7 @@ function renderSearchResults(res) {
       it.parent_title ? h('span', { class: 'item-meta-chip' }, iconSVG('subtask', 11), it.parent_title) : null,
       isTask && it.due_date ? h('span', {
         class: 'item-meta-chip' + (it.urgency === 'today' ? ' due-today' : it.urgency === 'overdue' ? ' due-overdue' : ''),
-      }, iconSVG('calendar', 11), (it.urgency === 'overdue' ? 'Overdue · ' : '') + formatDueLabel(it.due_date.slice(0, 10))) : null,
+      }, iconSVG('calendar', 11), it.urgency === 'overdue' ? t('Overdue · {date}', { date: formatDueLabel(it.due_date.slice(0, 10)) }) : formatDueLabel(it.due_date.slice(0, 10))) : null,
       ...(it.tags || []).map(t => h('span', {
         class: 'item-meta-chip tag-chip' + (t === tag ? ' active' : ''),
         onclick: e => { e.stopPropagation(); state.search.tag = t; renderSearchTags(); runSearch(); },
@@ -1492,7 +1525,7 @@ function renderSearchResults(res) {
       h('div', { class: 'res-kind' + (isTask && it.done ? ' done' : '') + (isTask ? '' : ' plain') },
         isTask ? iconSVG('check', 11) : it.type === 'note' ? iconSVG('note', 12) : iconSVG('hash', 12)),
       h('div', { class: 'res-body' },
-        h('div', { class: 'res-title' }, highlight(it.title || '(Untitled)', terms)),
+        h('div', { class: 'res-title' }, highlight(it.title || t('(Untitled)'), terms)),
         it.snippet ? h('div', { class: 'res-snippet' }, highlight(it.snippet, terms)) : null,
         meta,
       ),
@@ -1537,7 +1570,7 @@ document.addEventListener('keydown', e => {
 $('#due-list').before(h('button', {
   class: 'due-all-link',
   onclick: () => openSearch({ q: '', tag: '', status: 'due' }),
-}, 'Show in search →'));
+}, t('Show in search →')));
 
 // ╔══ ICONS ═══════════════════════════════════════════════╗
 const ICONS = {

@@ -6,7 +6,7 @@ v2.1 – adds archive, task moving, due dates, completion timestamps
 """
 from fastapi import FastAPI, HTTPException, UploadFile, File, Query
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
@@ -702,6 +702,85 @@ def serve_upload(filename: str):
     if p.suffix.lower() in INLINE_EXT:
         return FileResponse(str(p), headers=headers)
     return FileResponse(str(p), headers=headers, filename=filename, media_type="application/octet-stream")
+
+# ── Експорт / імпорт (Markdown, друк у PDF) ──────────────────────────────────
+import mdio
+from urllib.parse import quote as _quote
+
+MAX_IMPORT_KB = 2048
+
+def _collection_with_items(cid: str):
+    with conn() as c:
+        col = c.execute("SELECT * FROM collections WHERE id=?", (cid,)).fetchone()
+        if not col:
+            raise HTTPException(404, "Collection not found")
+        items = [dict(r) for r in c.execute(
+            "SELECT * FROM items WHERE collection_id=? ORDER BY position, created_at", (cid,))]
+        attach_tags(c, items)
+    return dict(col), items
+
+def _safe_filename(title: str, ext: str) -> str:
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", title or "").strip(" .") or "collection"
+    return name[:80] + ext
+
+@app.get("/api/collections/{cid}/export.md")
+def export_markdown(cid: str):
+    col, items = _collection_with_items(cid)
+    fname = _safe_filename(col["title"], ".md")
+    return Response(mdio.to_markdown(col, items).encode("utf-8"), media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename=\"collection.md\"; filename*=UTF-8''{_quote(fname)}"})
+
+@app.get("/api/collections/{cid}/print", response_class=HTMLResponse)
+def print_collection(cid: str, lang: str = "uk"):
+    """Сторінка для друку: браузер одразу відкриває діалог друку, звідти — «Зберегти як PDF»."""
+    col, items = _collection_with_items(cid)
+    return mdio.to_print_html(col, items, "en" if lang == "en" else "uk",
+                              datetime.now().strftime("%d.%m.%Y %H:%M"))
+
+class MarkdownImport(BaseModel):
+    text:     str
+    filename: Optional[str] = None
+
+@app.post("/api/import/markdown", status_code=201)
+def import_markdown(data: MarkdownImport):
+    """Нова колекція з Markdown (формат — як в експорті; звичайні списки «- …» стають задачами)."""
+    if len(data.text.encode("utf-8")) > MAX_IMPORT_KB * 1024:
+        raise HTTPException(413, f"File is larger than {MAX_IMPORT_KB} KB")
+    fallback = Path(data.filename or "").stem.strip() or "Imported"
+    md = mdio.parse_markdown(data.text, fallback_title=fallback)
+    if not md.items:
+        raise HTTPException(400, "Nothing to import: no tasks, headings or notes found")
+    cid, n = uid(), now()
+    count = 0
+    with conn() as c:
+        cpos = c.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM collections").fetchone()[0]
+        c.execute("INSERT INTO collections (id, title, icon, color, type, position, archived, created_at, updated_at) "
+                  "VALUES (?,?,?,?,?,?,0,?,?)", (cid, md.title, md.icon or "📥", "#7c6af7", md.type, cpos, n, n))
+        pos = 0
+
+        def add(it, parent_id=None):
+            nonlocal pos, count
+            iid = uid()
+            done = it.type == "task" and it.done
+            completed = (it.completed_at + "T12:00:00+00:00") if (done and it.completed_at) else (n if done else None)
+            c.execute("""INSERT INTO items (id, collection_id, type, title, content, done, position, due_date,
+                         completed_at, parent_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (iid, cid, it.type, it.title[:500], mdio.text_to_html(it.content) if it.content else "",
+                       1 if done else 0, pos, it.due_date, completed, parent_id, n, n))
+            pos += 1
+            count += 1
+            tags = clean_tags(it.tags[:MAX_TAGS])
+            if tags:
+                set_tags(c, iid, tags)
+            for k in it.children:
+                add(k, iid)
+
+        for it in md.items:
+            add(it)
+        row = dict(c.execute("SELECT * FROM collections WHERE id=?", (cid,)).fetchone())
+    log.info("Imported collection '%s' (%s): %d items", md.title, cid, count)
+    row.update(task_count=0, done_count=0, due_today_count=0, imported=count)
+    return row
 
 # ── Frontend ─────────────────────────────────────────────────────────────────
 app.mount("/static", StaticFiles(directory=str(RESOURCE_DIR / "static")), name="static")

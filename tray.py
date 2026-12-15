@@ -71,6 +71,9 @@ _server_thread = None
 _server_error = None
 _port = PREFERRED_PORT
 _icon = None
+_due = []                 # задачі на сьогодні й прострочені (останнє опитування сервера)
+REMIND_EVERY_S = 60
+REMIND_FIRST_S = 20
 
 
 def url() -> str:
@@ -271,6 +274,67 @@ def _restore_items():
     return items or [pystray.MenuItem("Копій ще немає", None, enabled=False)]
 
 
+# ── Нагадування про задачі з датою ───────────────────────────────────────────
+def reminders_enabled(item=None) -> bool:
+    return load_settings().get("reminders", True) is not False
+
+
+def _on_reminders(icon, item):
+    s = load_settings()
+    s["reminders"] = not reminders_enabled()
+    save_settings(s)
+
+
+def fetch_due():
+    with urllib.request.urlopen(f"{url()}/api/items/due-today", timeout=5) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def check_reminders():
+    """Одне опитування: оновити лічильник у меню й показати сповіщення про нові задачі на сьогодні."""
+    global _due
+    import reminders
+    try:
+        items = fetch_due()
+    except Exception:
+        return None                       # сервер ще не готовий / перезапускається
+    changed = len(items) != len(_due)
+    _due = items
+    if changed and _icon is not None:
+        try:
+            _icon.update_menu()
+        except Exception:
+            pass
+    if not reminders_enabled():
+        return []
+    s = load_settings()
+    new, state = reminders.pick_new(items, s.get("reminded"))
+    if state != s.get("reminded"):
+        s["reminded"] = state
+        save_settings(s)
+    if new:
+        notify(reminders.message(new))
+        log.info("Нагадування: %d задач", len(new))
+    return new
+
+
+def _reminder_loop(stop: threading.Event):
+    if stop.wait(REMIND_FIRST_S):
+        return
+    while True:
+        try:
+            check_reminders()
+        except Exception:
+            log.exception("Нагадування не вдалося")
+        if stop.wait(REMIND_EVERY_S):
+            return
+
+
+def _due_label(item=None) -> str:
+    import reminders
+    return reminders.menu_label(len(_due))
+
+
 def notify(text: str):
     try:
         if _icon is not None:
@@ -382,6 +446,7 @@ def build_icon():
         title=f"{APP_NAME} — завдання й нотатки",
         menu=pystray.Menu(
             pystray.MenuItem(f"Відкрити {APP_NAME}", _on_open, default=True),
+            pystray.MenuItem(_due_label, _on_open),
             pystray.MenuItem("Відкрити в браузері", _on_browser),
             pystray.MenuItem("Відкрити теку даних", _on_data),
             pystray.Menu.SEPARATOR,
@@ -389,6 +454,7 @@ def build_icon():
             pystray.MenuItem("Відновити з копії", pystray.Menu(_restore_items)),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Відкривати окремим вікном", _on_window_mode, checked=app_window_mode),
+            pystray.MenuItem("Нагадувати про задачі з датою", _on_reminders, checked=reminders_enabled),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Запускати з Windows", _on_autostart,
                              checked=autostart_enabled, visible=sys.platform.startswith("win")),
@@ -424,7 +490,10 @@ def main(argv=None):
         open_window()
 
     _icon = build_icon()
+    stop = threading.Event()
+    threading.Thread(target=_reminder_loop, args=(stop,), daemon=True, name="reminders").start()
     _icon.run()
+    stop.set()
     log.info("Трей закрито.")
     return 0
 

@@ -15,7 +15,7 @@ a = Analysis(
            (os.path.join(S, "fonts"), "static/fonts"),
            (os.path.join(S, "favicon.ico"), "static"),
            (os.path.join(S, "favicon.svg"), "static")],
-    hiddenimports=["main", "pystray._win32", "uvicorn.logging", "uvicorn.loops.auto",
+    hiddenimports=["main", "mdio", "reminders", "pystray._win32", "uvicorn.logging", "uvicorn.loops.auto",
                    "uvicorn.protocols.http.auto", "uvicorn.protocols.websockets.auto",
                    "uvicorn.lifespan.on"],
     excludes=["numpy", "matplotlib", "PySide6", "PyQt6", "PyQt5", "pandas", "scipy",

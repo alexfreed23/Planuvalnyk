@@ -50,6 +50,9 @@ Then open **http://localhost:8000** in your browser.
 - **Subtasks** – any number under a task (any depth), counter 2/5, collapse; a task is completed only when all its subtasks are done (or together with them, after a prompt). Tab / Shift+Tab in a title nests / un-nests a task
 - **Search & filters** (Ctrl+K) – one screen for all collections: words from titles and descriptions (any case, Cyrillic included), status filter All / Open / Today / Overdue / No date / Done, filter by tag; click a result to jump to the item
 - **Tags** – on tasks and notes (`#tag` chips, suggestions from existing tags); click a tag to see everything with it
+- **Ukrainian / English interface** – Ukrainian by default; the UA / EN button next to the theme switch (`static/js/i18n.js`)
+- **Reminders from the tray** – a Windows notification about tasks due today and overdue (once a day per task); the tray menu shows how many are due today; can be turned off in the tray menu
+- **Export / import** – a collection to Markdown (`.md`, Obsidian Tasks style: `- [ ] task 📅 2026-12-20 #tag`, subtasks indented, notes as `###`), to PDF via the print page («Save as PDF»); import a `.md` file as a new collection (button next to «+» in the sidebar; plain `- item` lists become tasks)
 - **Drag & drop reordering**
 - **Auto-save** – every change is persisted within 400ms
 - **Optimistic UI** – never blocks waiting for the server
@@ -67,6 +70,8 @@ Then open **http://localhost:8000** in your browser.
 ```
 planuvalnyk/
 ├── main.py              FastAPI backend
+├── mdio.py              Markdown export / import, print page (PDF)
+├── reminders.py         tray reminders about tasks due today
 ├── requirements.txt
 ├── start.bat / start.sh
 ├── data/
@@ -76,6 +81,7 @@ planuvalnyk/
 ├── static/
 │   ├── css/app.css
 │   ├── js/app.js
+│   ├── js/i18n.js       interface language (uk / en)
 │   └── uploads/         User attachments
 └── templates/
     └── index.html

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="uk">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -33,7 +33,8 @@
         </div>
       </div>
       <div class="head-actions">
-        <button class="ico-btn" id="btn-theme" aria-label="Toggle theme">
+        <button class="ico-btn lang-btn" id="btn-lang" data-i18n-title="Language: Ukrainian / English"></button>
+        <button class="ico-btn" id="btn-theme" aria-label="Toggle theme" data-i18n-aria="Toggle theme" data-i18n-title="Toggle theme">
           <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
           <svg class="ico-moon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
@@ -41,9 +42,9 @@
     </header>
 
     <!-- Search launcher -->
-    <button class="side-search" id="btn-search" title="Search all collections (Ctrl+K)">
+    <button class="side-search" id="btn-search" title="Search all collections (Ctrl+K)" data-i18n-title="Search all collections (Ctrl+K)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      <span>Search &amp; filters</span>
+      <span data-i18n="Search & filters">Search &amp; filters</span>
       <kbd>Ctrl K</kbd>
     </button>
 
@@ -51,7 +52,7 @@
     <div id="due-today-widget" class="due-widget hidden">
       <button class="due-widget-header" id="due-widget-toggle">
         <span class="due-badge" id="due-count">0</span>
-        <span class="due-label">Due today</span>
+        <span class="due-label" data-i18n="Due today">Due today</span>
         <svg class="due-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
       </button>
       <div id="due-list" class="due-list"></div>
@@ -59,12 +60,16 @@
 
     <div class="sidebar-section">
       <div class="section-label">
-        <span id="section-title">Collections</span>
+        <span id="section-title" data-i18n="Collections">Collections</span>
         <div class="section-actions">
-          <button class="ico-btn-sm" id="btn-toggle-archived" title="Show archived">
+          <button class="ico-btn-sm" id="btn-toggle-archived" title="Show archived" data-i18n-title="Show archived">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
           </button>
-          <button class="ico-btn-sm" id="btn-new-col" title="New collection">
+          <button class="ico-btn-sm" id="btn-import" title="Import from Markdown" data-i18n-title="Import from Markdown">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          </button>
+          <input type="file" id="import-file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+          <button class="ico-btn-sm" id="btn-new-col" title="New collection" data-i18n-title="New collection">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
@@ -73,7 +78,7 @@
     </div>
 
     <footer class="sidebar-foot">
-      <span>v2.1 · 100% local</span>
+      <span id="app-version">100% local</span>
     </footer>
   </aside>
 
@@ -93,11 +98,11 @@
           <path d="M150 40v20M140 50h20" stroke="white" stroke-width="3" stroke-linecap="round"/>
         </svg>
       </div>
-      <h1>Welcome to Planuvalnyk</h1>
-      <p>Create your first collection of tasks or notes to get started.</p>
+      <h1 data-i18n="Welcome to Planuvalnyk">Welcome to Planuvalnyk</h1>
+      <p data-i18n="Create your first collection of tasks or notes to get started.">Create your first collection of tasks or notes to get started.</p>
       <button class="btn-primary" id="btn-empty-new">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
-        New collection
+        <span data-i18n="New collection">New collection</span>
       </button>
     </section>
 
@@ -106,16 +111,16 @@
       <header class="search-head">
         <div class="search-box">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input id="search-q" type="search" placeholder="Search tasks and notes in all collections…" autocomplete="off" spellcheck="false">
-          <button class="btn-ghost" id="search-close" title="Close (Esc)">Close</button>
+          <input id="search-q" type="search" placeholder="Search tasks and notes in all collections…" data-i18n-ph="Search tasks and notes in all collections…" autocomplete="off" spellcheck="false">
+          <button class="btn-ghost" id="search-close" title="Close (Esc)" data-i18n-title="Close (Esc)" data-i18n="Close">Close</button>
         </div>
         <div class="seg-group search-status" id="search-status">
-          <button class="seg-btn active" data-val="all">All</button>
-          <button class="seg-btn" data-val="open">Open</button>
-          <button class="seg-btn" data-val="today">Today</button>
-          <button class="seg-btn" data-val="overdue">Overdue</button>
-          <button class="seg-btn" data-val="nodate">No date</button>
-          <button class="seg-btn" data-val="done">Done</button>
+          <button class="seg-btn active" data-val="all" data-i18n="All">All</button>
+          <button class="seg-btn" data-val="open" data-i18n="Open">Open</button>
+          <button class="seg-btn" data-val="today" data-i18n="Today">Today</button>
+          <button class="seg-btn" data-val="overdue" data-i18n="Overdue">Overdue</button>
+          <button class="seg-btn" data-val="nodate" data-i18n="No date">No date</button>
+          <button class="seg-btn" data-val="done" data-i18n="Done">Done</button>
         </div>
         <div id="search-tags" class="search-tags"></div>
       </header>
@@ -133,11 +138,19 @@
             <div id="col-head-meta" class="col-head-meta"></div>
           </div>
           <div class="col-head-actions">
-            <button class="btn-ghost" id="btn-archive-col" title="Archive collection">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-              <span id="archive-btn-text">Archive</span>
+            <button class="btn-ghost" id="btn-export-md" title="Export to Markdown" data-i18n-title="Export to Markdown">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>.md</span>
             </button>
-            <button class="btn-ghost btn-danger" id="btn-del-col" title="Delete collection">
+            <button class="btn-ghost" id="btn-print" title="Print or save as PDF" data-i18n-title="Print or save as PDF">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              <span>PDF</span>
+            </button>
+            <button class="btn-ghost" id="btn-archive-col" title="Archive collection" data-i18n-title="Archive collection">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
+              <span id="archive-btn-text" data-i18n="Archive">Archive</span>
+            </button>
+            <button class="btn-ghost btn-danger" id="btn-del-col" title="Delete collection" data-i18n-title="Delete collection">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/></svg>
             </button>
           </div>
@@ -161,43 +174,43 @@
 <div id="m-new" class="modal-overlay hidden" data-modal>
   <div class="modal" role="dialog">
     <header class="modal-head">
-      <h2>New collection</h2>
+      <h2 data-i18n="New collection">New collection</h2>
       <button class="modal-close" data-close>&times;</button>
     </header>
     <div class="modal-body">
       <div class="field">
-        <label>Name</label>
-        <input type="text" id="m-new-title" placeholder="e.g. Shopping list" autocomplete="off">
+        <label data-i18n="Name">Name</label>
+        <input type="text" id="m-new-title" placeholder="e.g. Shopping list" data-i18n-ph="e.g. Shopping list" autocomplete="off">
       </div>
       <div class="field">
-        <label>Type</label>
+        <label data-i18n="Type">Type</label>
         <div class="seg-group" id="m-new-type">
           <button class="seg-btn active" data-val="tasks">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-            Tasks
+            <span data-i18n="Tasks">Tasks</span>
           </button>
           <button class="seg-btn" data-val="notes">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            Notes
+            <span data-i18n="Notes">Notes</span>
           </button>
           <button class="seg-btn" data-val="mixed">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"/></svg>
-            Mixed
+            <span data-i18n="Mixed">Mixed</span>
           </button>
         </div>
       </div>
       <div class="field">
-        <label>Icon</label>
+        <label data-i18n="Icon">Icon</label>
         <div id="m-new-emoji" class="emoji-grid"></div>
       </div>
       <div class="field">
-        <label>Accent</label>
+        <label data-i18n="Accent">Accent</label>
         <div id="m-new-color" class="color-grid"></div>
       </div>
     </div>
     <footer class="modal-foot">
-      <button class="btn-ghost" data-close>Cancel</button>
-      <button class="btn-primary" id="m-new-confirm">Create collection</button>
+      <button class="btn-ghost" data-close data-i18n="Cancel">Cancel</button>
+      <button class="btn-primary" id="m-new-confirm" data-i18n="Create collection">Create collection</button>
     </footer>
   </div>
 </div>
@@ -206,31 +219,31 @@
 <div id="m-style" class="modal-overlay hidden" data-modal>
   <div class="modal" role="dialog">
     <header class="modal-head">
-      <h2>Format item</h2>
+      <h2 data-i18n="Format item">Format item</h2>
       <button class="modal-close" data-close>&times;</button>
     </header>
     <div class="modal-body">
       <div class="field">
-        <label>Font family</label>
+        <label data-i18n="Font family">Font family</label>
         <select id="s-font">
-          <option value="inter">Inter (default)</option>
+          <option value="inter" data-i18n="Inter (default)">Inter (default)</option>
           <option value="grotesk">Space Grotesk</option>
-          <option value="serif">Crimson Pro (serif)</option>
-          <option value="display">Fraunces (display)</option>
+          <option value="serif" data-i18n="Crimson Pro (serif)">Crimson Pro (serif)</option>
+          <option value="display" data-i18n="Fraunces (display)">Fraunces (display)</option>
           <option value="mono">JetBrains Mono</option>
         </select>
       </div>
       <div class="field">
-        <label>Weight</label>
+        <label data-i18n="Weight">Weight</label>
         <div class="seg-group" id="s-weight">
-          <button class="seg-btn" data-val="300">Light</button>
-          <button class="seg-btn active" data-val="400">Regular</button>
-          <button class="seg-btn" data-val="500">Medium</button>
-          <button class="seg-btn" data-val="700">Bold</button>
+          <button class="seg-btn" data-val="300" data-i18n="Light">Light</button>
+          <button class="seg-btn active" data-val="400" data-i18n="Regular">Regular</button>
+          <button class="seg-btn" data-val="500" data-i18n="Medium">Medium</button>
+          <button class="seg-btn" data-val="700" data-i18n="Bold">Bold</button>
         </div>
       </div>
       <div class="field">
-        <label>Size</label>
+        <label data-i18n="Size">Size</label>
         <div class="size-row">
           <button class="size-btn" id="s-size-down">−</button>
           <span id="s-size-val">14px</span>
@@ -238,28 +251,28 @@
         </div>
       </div>
       <div class="field">
-        <label>Style</label>
+        <label data-i18n="Style">Style</label>
         <div class="seg-group" id="s-italic">
-          <button class="seg-btn active" data-val="normal">Normal</button>
-          <button class="seg-btn" data-val="italic">Italic</button>
+          <button class="seg-btn active" data-val="normal" data-i18n="Normal">Normal</button>
+          <button class="seg-btn" data-val="italic" data-i18n="Italic">Italic</button>
         </div>
       </div>
       <div class="field">
-        <label>Text color</label>
+        <label data-i18n="Text color">Text color</label>
         <div id="s-text-color" class="color-grid"></div>
       </div>
       <div class="field">
-        <label>Background</label>
+        <label data-i18n="Background">Background</label>
         <div id="s-bg-color" class="color-grid"></div>
       </div>
       <div class="field">
-        <label>Left tag</label>
+        <label data-i18n="Left tag">Left tag</label>
         <div id="s-tag-color" class="color-grid"></div>
       </div>
     </div>
     <footer class="modal-foot">
-      <button class="btn-ghost" data-close>Cancel</button>
-      <button class="btn-primary" id="s-apply">Apply</button>
+      <button class="btn-ghost" data-close data-i18n="Cancel">Cancel</button>
+      <button class="btn-primary" id="s-apply" data-i18n="Apply">Apply</button>
     </footer>
   </div>
 </div>
@@ -268,11 +281,11 @@
 <div id="m-move" class="modal-overlay hidden" data-modal>
   <div class="modal modal-narrow" role="dialog">
     <header class="modal-head">
-      <h2>Move to collection</h2>
+      <h2 data-i18n="Move to collection">Move to collection</h2>
       <button class="modal-close" data-close>&times;</button>
     </header>
     <div class="modal-body">
-      <p style="color:var(--text2);margin-bottom:14px;font-size:13px">Select a destination:</p>
+      <p style="color:var(--text2);margin-bottom:14px;font-size:13px" data-i18n="Select a destination:">Select a destination:</p>
       <div id="m-move-list" class="move-list"></div>
     </div>
   </div>
@@ -282,7 +295,7 @@
 <div id="m-viewer" class="modal-overlay hidden" data-modal>
   <div class="modal modal-wide" role="dialog">
     <header class="modal-head">
-      <h2 id="v-title">Preview</h2>
+      <h2 id="v-title" data-i18n="Preview">Preview</h2>
       <button class="modal-close" data-close>&times;</button>
     </header>
     <div class="modal-body" id="v-body"></div>
@@ -293,14 +306,14 @@
 <div id="m-confirm" class="modal-overlay hidden" data-modal>
   <div class="modal modal-narrow" role="dialog">
     <header class="modal-head">
-      <h2 id="cf-title">Confirm</h2>
+      <h2 id="cf-title" data-i18n="Confirm">Confirm</h2>
     </header>
     <div class="modal-body">
       <p id="cf-msg" class="confirm-msg"></p>
     </div>
     <footer class="modal-foot">
-      <button class="btn-ghost" id="cf-cancel">Cancel</button>
-      <button class="btn-primary btn-destructive" id="cf-ok">Delete</button>
+      <button class="btn-ghost" id="cf-cancel" data-i18n="Cancel">Cancel</button>
+      <button class="btn-primary btn-destructive" id="cf-ok" data-i18n="Delete">Delete</button>
     </footer>
   </div>
 </div>
@@ -308,6 +321,7 @@
 <datalist id="tag-options"></datalist>
 <div id="toast" class="toast-stack"></div>
 
+<script src="/static/js/i18n.js"></script>
 <script src="/static/js/app.js"></script>
 </body>
 </html>

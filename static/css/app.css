@@ -1152,3 +1152,6 @@ select {
   0%, 40% { box-shadow: 0 0 0 2px var(--accent), 0 0 24px var(--accent-dim); }
   100%    { box-shadow: none; }
 }
+
+/* ═══ Мова інтерфейсу ═══ */
+.lang-btn { font: 700 11px/1 var(--font-ui, inherit); letter-spacing: .04em; min-width: 31px; height: 31px; }
