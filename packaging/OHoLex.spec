@@ -12,6 +12,7 @@ a = Analysis(
     datas=[(os.path.join(ROOT, "templates"), "templates"),
            (os.path.join(S, "css"), "static/css"),
            (os.path.join(S, "js"), "static/js"),
+           (os.path.join(S, "fonts"), "static/fonts"),
            (os.path.join(S, "favicon.ico"), "static"),
            (os.path.join(S, "favicon.svg"), "static")],
     hiddenimports=["main", "pystray._win32", "uvicorn.logging", "uvicorn.loops.auto",
