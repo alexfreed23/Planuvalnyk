@@ -1,6 +1,6 @@
 ﻿; Інсталятор Planuvalnyk (Inno Setup 6/7). Збирається через build.py (передає /DAppVersion).
 #ifndef AppVersion
-  #define AppVersion "2.2.4"
+  #define AppVersion "2.2.5"
 #endif
 #define AppName "Planuvalnyk"
 #define AppExe "Planuvalnyk.exe"
