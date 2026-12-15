@@ -1,10 +1,10 @@
 r"""
-Повна збірка OHoLex: exe + інсталятор.
+Повна збірка Planuvalnyk: exe + інсталятор.
 
     py -3.13 packaging\build.py          (або подвійний клік по build_installer.bat)
 
 Кроки: окреме середовище .venv-build -> залежності -> тести -> PyInstaller
--> інсталятор Inno Setup (якщо встановлено). Результат: dist\OHoLex\ та installer_output\*.exe
+-> інсталятор Inno Setup (якщо встановлено). Результат: dist\Planuvalnyk\ та installer_output\*.exe
 """
 import os
 import shutil
@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP = "OHoLex"
+APP = "Planuvalnyk"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VENV = ROOT / ".venv-build"

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Тести працюють лише з тимчасовою папкою даних — справжня база в %APPDATA%\\OHoLex не зачіпається."""
+"""Тести працюють лише з тимчасовою папкою даних — справжня база в %APPDATA%\\Planuvalnyk не зачіпається."""
 import os
 import sys
 import tempfile
@@ -8,11 +8,11 @@ from pathlib import Path
 import shutil as _shutil  # noqa: E402
 
 # залишки попередніх запусків (на Windows журнал інколи ще зайнятий у момент прибирання)
-for _old in Path(tempfile.gettempdir()).glob("oholex_test_*"):
+for _old in Path(tempfile.gettempdir()).glob("planuvalnyk_test_*"):
     _shutil.rmtree(_old, ignore_errors=True)
 
-_TMP = tempfile.mkdtemp(prefix="oholex_test_")
-os.environ["OHOLEX_DATA_DIR"] = _TMP
+_TMP = tempfile.mkdtemp(prefix="planuvalnyk_test_")
+os.environ["PLANUVALNYK_DATA_DIR"] = _TMP
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402
@@ -22,7 +22,7 @@ def pytest_unconfigure(config):
     import logging
     import shutil
     # на Windows відкриті файли журналів не дають видалити папку — спершу закриваємо їх
-    for name in (None, "oholex", "tray"):
+    for name in (None, "planuvalnyk", "tray"):
         lg = logging.getLogger(name)
         for h in list(lg.handlers):
             h.close()

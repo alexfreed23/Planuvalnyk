@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Резервні копії OHoLex: база + вкладення в один zip у %APPDATA%\\OHoLex\\backups.
+Резервні копії Planuvalnyk: база + вкладення в один zip у %APPDATA%\\Planuvalnyk\\backups.
 
 - make_backup()      — раз на день під час запуску сервера (і вручну з трею / API); зберігаються KEEP останніх.
 - restore_backup()   — відновлення з копії. Спершу робиться копія поточного стану («before-restore»),
@@ -18,7 +18,9 @@ from paths import DATA_DIR, DB_PATH, UPLOAD_DIR
 
 BACKUP_DIR = DATA_DIR / "backups"
 KEEP = 14
-_NAME = re.compile(r"^oholex_\d{4}-\d{2}-\d{2}_\d{6}(_[a-z-]+)?\.zip$")
+# копії старої назви програми (oholex_*.zip) теж показуються й відновлюються
+_NAME = re.compile(r"^(planuvalnyk|oholex)_\d{4}-\d{2}-\d{2}_\d{6}(_[a-z-]+)?\.zip$")
+_DB_NAMES = ("planuvalnyk.db", "oholex.db")
 
 
 def _stamp() -> str:
@@ -30,16 +32,16 @@ def list_backups() -> list:
     if not BACKUP_DIR.is_dir():
         return []
     out = []
-    for f in sorted(BACKUP_DIR.glob("oholex_*.zip"), reverse=True):
-        if _NAME.match(f.name):
-            out.append({"name": f.name, "size": f.stat().st_size,
-                        "created": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="seconds")})
+    files = [f for f in BACKUP_DIR.glob("*.zip") if _NAME.match(f.name)]
+    for f in sorted(files, key=lambda f: f.name.split("_", 1)[1], reverse=True):   # за датою в назві
+        out.append({"name": f.name, "size": f.stat().st_size,
+                    "created": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="seconds")})
     return out
 
 
 def _today_done() -> bool:
     today = datetime.now().strftime("%Y-%m-%d")
-    return any(b["name"].startswith(f"oholex_{today}_") for b in list_backups())
+    return any(b["name"].startswith(f"planuvalnyk_{today}_") for b in list_backups())
 
 
 def make_backup(force: bool = False, tag: str = "") -> Path | None:
@@ -47,10 +49,10 @@ def make_backup(force: bool = False, tag: str = "") -> Path | None:
     if not DB_PATH.exists() or (not force and _today_done()):
         return None
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    name = f"oholex_{_stamp()}{'_' + tag if tag else ''}.zip"
+    name = f"planuvalnyk_{_stamp()}{'_' + tag if tag else ''}.zip"
     target = BACKUP_DIR / name
     with tempfile.TemporaryDirectory() as tmp:
-        snap = Path(tmp) / "oholex.db"
+        snap = Path(tmp) / "planuvalnyk.db"
         src = sqlite3.connect(str(DB_PATH))
         dst = sqlite3.connect(str(snap))
         try:
@@ -60,7 +62,7 @@ def make_backup(force: bool = False, tag: str = "") -> Path | None:
             src.close()
         part = target.with_suffix(".part")
         with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
-            z.write(snap, "oholex.db")
+            z.write(snap, "planuvalnyk.db")
             if UPLOAD_DIR.is_dir():
                 for f in UPLOAD_DIR.iterdir():
                     if f.is_file():
@@ -85,10 +87,11 @@ def restore_backup(name: str) -> Path | None:
         raise FileNotFoundError(name)
     safety = make_backup(force=True, tag="before-restore")
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(src_zip) as z:
-        if "oholex.db" not in z.namelist():
+        db_name = next((n for n in _DB_NAMES if n in z.namelist()), None)
+        if not db_name:
             raise ValueError("У копії немає бази")
-        z.extract("oholex.db", tmp)
-        src = sqlite3.connect(str(Path(tmp) / "oholex.db"))
+        z.extract(db_name, tmp)
+        src = sqlite3.connect(str(Path(tmp) / db_name))
         dst = sqlite3.connect(str(DB_PATH), timeout=10.0)
         try:
             src.backup(dst)

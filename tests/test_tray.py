@@ -18,8 +18,8 @@ def test_pick_port_skips_busy_port():
 
 
 def test_server_lifecycle_and_single_instance(monkeypatch):
-    """Справжній запуск сервера з трею: відповідає як OHoLex, друга копія його знаходить, зупинка працює."""
-    # не чіпати порт 8000, на якому може працювати справжній OHoLex
+    """Справжній запуск сервера з трею: відповідає як Planuvalnyk, друга копія його знаходить, зупинка працює."""
+    # не чіпати порт 8000, на якому може працювати справжній Planuvalnyk
     monkeypatch.setattr(tray, "PREFERRED_PORT", tray.FALLBACK_PORTS[-1])
     if tray.port_free(tray.PREFERRED_PORT) is False:
         pytest.skip("тестовий порт зайнятий")
@@ -48,7 +48,7 @@ def test_autostart_command_dev_mode():
 @pytest.mark.skipif(not sys.platform.startswith("win"), reason="лише Windows")
 def test_autostart_toggle_registry(monkeypatch):
     # тимчасове ім'я, щоб не зачепити справжній запис автозапуску
-    monkeypatch.setattr(tray, "APP_NAME", f"OHoLex_test_{uuid.uuid4().hex[:8]}")
+    monkeypatch.setattr(tray, "APP_NAME", f"Planuvalnyk_test_{uuid.uuid4().hex[:8]}")
     try:
         tray.set_autostart(True)
         assert tray.autostart_enabled() is True
@@ -114,7 +114,7 @@ def test_restore_menu_with_backups(monkeypatch):
     """Меню «Відновити з копії», коли копії є: pystray не має відкидати дії (падіння 2.2.2–2.2.3)."""
     import pystray
     import backup
-    names = ["oholex_2026-12-15_095407.zip", "oholex_2026-12-14_080000.zip"]
+    names = ["planuvalnyk_2026-12-15_095407.zip", "planuvalnyk_2026-12-14_080000.zip"]
     monkeypatch.setattr(backup, "list_backups", lambda: [{"name": n} for n in names])
     restored = []
     monkeypatch.setattr(backup, "restore_backup", lambda n: restored.append(n))

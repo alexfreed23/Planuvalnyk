@@ -19,7 +19,7 @@ def _item(client, cid, **kw):
 
 def test_health_identifies_app(client):
     r = client.get("/api/health").json()
-    assert r["status"] == "ok" and r["app"] == "oholex" and r["version"]
+    assert r["status"] == "ok" and r["app"] == "planuvalnyk" and r["version"]
 
 
 def test_index_and_static_served(client):
@@ -170,22 +170,22 @@ def test_migrate_legacy_data_copies_and_keeps_originals(tmp_path, monkeypatch):
     legacy = tmp_path / "old_app"
     (legacy / "data").mkdir(parents=True)
     (legacy / "static" / "uploads").mkdir(parents=True)
-    with sqlite3.connect(legacy / "data" / "oholex.db") as db:
+    with sqlite3.connect(legacy / "data" / "planuvalnyk.db") as db:
         db.execute("CREATE TABLE t (x TEXT)")
         db.execute("INSERT INTO t VALUES ('стара нотатка')")
     (legacy / "static" / "uploads" / "f.jpg").write_bytes(b"img")
 
     new = tmp_path / "appdata"
     (new / "uploads").mkdir(parents=True)
-    monkeypatch.setattr(paths, "DB_PATH", new / "oholex.db")
+    monkeypatch.setattr(paths, "DB_PATH", new / "planuvalnyk.db")
     monkeypatch.setattr(paths, "UPLOAD_DIR", new / "uploads")
 
     assert paths.migrate_legacy_data(legacy) is True
-    with sqlite3.connect(new / "oholex.db") as db:
+    with sqlite3.connect(new / "planuvalnyk.db") as db:
         assert db.execute("SELECT x FROM t").fetchone()[0] == "стара нотатка"
     assert (new / "uploads" / "f.jpg").read_bytes() == b"img"
     # оригінали на місці, повторно не копіює
-    assert (legacy / "data" / "oholex.db").exists() and (legacy / "static" / "uploads" / "f.jpg").exists()
+    assert (legacy / "data" / "planuvalnyk.db").exists() and (legacy / "static" / "uploads" / "f.jpg").exists()
     assert paths.migrate_legacy_data(legacy) is False
 
 

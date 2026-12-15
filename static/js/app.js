@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════
-   OHoLex  v2.1 – by Oleksii Horbachevskyi
+   Planuvalnyk  v2.1 – by Oleksii Horbachevskyi
 
    NEW: archive collections, move tasks between collections,
         due dates, completion timestamps, "Due today" widget
@@ -29,8 +29,9 @@ const state = {
   activeId:         null,
   items:            [],
   dueTodayItems:    [],
-  dueExpanded:      localStorage.getItem('oholex.dueExpanded') === '1',
-  theme:            localStorage.getItem('oholex.theme') || 'dark',
+  // ?? — налаштування зі старої назви (oholex.*), поки нових ще немає
+  dueExpanded:      (localStorage.getItem('planuvalnyk.dueExpanded') ?? localStorage.getItem('oholex.dueExpanded')) === '1',
+  theme:            localStorage.getItem('planuvalnyk.theme') || localStorage.getItem('oholex.theme') || 'dark',
   loadingItemsToken: 0,
   rec: { active: false, itemId: null, recorder: null, stream: null },
   newCol:  { emoji: EMOJIS[0], color: PALETTE[0], type: 'tasks' },
@@ -167,7 +168,7 @@ function confirmDialog(title, msg, okLabel = 'Delete', destructive = true) {
 function applyTheme(t) {
   state.theme = t;
   document.documentElement.classList.toggle('light', t === 'light');
-  localStorage.setItem('oholex.theme', t);
+  localStorage.setItem('planuvalnyk.theme', t);
   $('.ico-sun').classList.toggle('hidden',  t === 'light');
   $('.ico-moon').classList.toggle('hidden', t === 'dark');
 }
@@ -267,7 +268,7 @@ function renderDueWidget() {
       onclick: () => {
         openCollection(it.collection_id);
         state.dueExpanded = false;
-        localStorage.setItem('oholex.dueExpanded', '0');
+        localStorage.setItem('planuvalnyk.dueExpanded', '0');
         renderDueWidget();
       },
     },
@@ -283,7 +284,7 @@ function renderDueWidget() {
 
 $('#due-widget-toggle').onclick = () => {
   state.dueExpanded = !state.dueExpanded;
-  localStorage.setItem('oholex.dueExpanded', state.dueExpanded ? '1' : '0');
+  localStorage.setItem('planuvalnyk.dueExpanded', state.dueExpanded ? '1' : '0');
   $('#due-today-widget').classList.toggle('expanded', state.dueExpanded);
 };
 

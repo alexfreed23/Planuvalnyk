@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-OHoLex – by Oleksii Horbachevskyi
-v2.2 – data in %APPDATA%\\OHoLex, installer, tray autostart
+Planuvalnyk – by Oleksii Horbachevskyi
+v2.2 – data in %APPDATA%\\Planuvalnyk, installer, tray autostart
 v2.1 – adds archive, task moving, due dates, completion timestamps
 """
 from fastapi import FastAPI, HTTPException, UploadFile, File, Query
@@ -33,7 +33,7 @@ logging.basicConfig(
     handlers=_handlers,
 )
 logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
-log = logging.getLogger("oholex")
+log = logging.getLogger("planuvalnyk")
 
 if migrate_legacy_data():
     log.info("Дані скопійовано зі старої папки програми в %s (оригінали залишено)", DATA_DIR)
@@ -165,7 +165,7 @@ class ReorderEntry(BaseModel):
     position: int
 
 # ── App ──────────────────────────────────────────────────────────────────────
-app = FastAPI(title="OHoLex", docs_url=None, redoc_url=None)
+app = FastAPI(title="Planuvalnyk", docs_url=None, redoc_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=512)
 
 # ── Резервні копії ───────────────────────────────────────────────────────────

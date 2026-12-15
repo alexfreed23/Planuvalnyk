@@ -15,7 +15,7 @@ def test_backup_contains_db_and_uploads(client, data_dir):
     assert p is not None and p.parent == backup.BACKUP_DIR and str(p).startswith(str(data_dir))
     with zipfile.ZipFile(p) as z:
         names = z.namelist()
-    assert "oholex.db" in names and "uploads/note.txt" in names
+    assert "planuvalnyk.db" in names and "uploads/note.txt" in names
 
 
 def test_daily_backup_only_once(client):
@@ -27,10 +27,10 @@ def test_prune_keeps_latest(client):
     for b in backup.list_backups():
         (backup.BACKUP_DIR / b["name"]).unlink()
     for i in range(16):
-        (backup.BACKUP_DIR / f"oholex_2026-01-{i + 1:02d}_120000.zip").write_bytes(b"x")
+        (backup.BACKUP_DIR / f"planuvalnyk_2026-01-{i + 1:02d}_120000.zip").write_bytes(b"x")
     backup.prune()
     names = [b["name"] for b in backup.list_backups()]
-    assert len(names) == backup.KEEP and names[0] == "oholex_2026-01-16_120000.zip"
+    assert len(names) == backup.KEEP and names[0] == "planuvalnyk_2026-01-16_120000.zip"
 
 
 def test_restore_brings_back_deleted_collection(client):
@@ -50,4 +50,4 @@ def test_restore_brings_back_deleted_collection(client):
 def test_restore_rejects_bad_names(client):
     assert client.post("/api/backups/..%2F..%2Fx.zip/restore").status_code in (400, 404)
     assert client.post("/api/backups/evil.zip/restore").status_code == 400
-    assert client.post("/api/backups/oholex_2020-01-01_000000.zip/restore").status_code == 404
+    assert client.post("/api/backups/planuvalnyk_2020-01-01_000000.zip/restore").status_code == 404

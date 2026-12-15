@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-migrate.py — Standalone database migration script for OHoLex.
+migrate.py — Standalone database migration script for Planuvalnyk.
 
 Run this once against your existing database to bring it up to date
 with the current schema, without touching your data.
 
 Usage:
-    python migrate.py                  # migrate %APPDATA%/OHoLex/oholex.db (default)
+    python migrate.py                  # migrate %APPDATA%/Planuvalnyk/planuvalnyk.db (default)
     python migrate.py path/to/other.db # migrate a specific DB file
 
 What it does:
@@ -234,7 +234,7 @@ def main():
         db_path = DB_PATH
 
     print("─" * 60)
-    print("  OHoLex database migration")
+    print("  Planuvalnyk database migration")
     print(f"  Target:  {db_path}")
     print("─" * 60)
 

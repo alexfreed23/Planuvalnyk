@@ -1,5 +1,5 @@
 @echo off
-REM Збірка OHoLex: тести + exe + інсталятор (див. packaging\build.py)
+REM Збірка Planuvalnyk: тести + exe + інсталятор (див. packaging\build.py)
 chcp 65001 > nul
 cd /d "%~dp0"
 py -3.13 packaging\build.py

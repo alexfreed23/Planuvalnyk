@@ -1,18 +1,21 @@
-# OHoLex – by Oleksii Horbachevskyi
+# Planuvalnyk – by Oleksii Horbachevskyi
 
 A fully local, Notion-style task and note manager. All data stays on your computer.
 
+Formerly **OHoLex** (repository ToLeks). Version 2.2.5 renamed it: the installer updates the old app in place,
+and on first start the data from `%APPDATA%\OHoLex` is copied to `%APPDATA%\Planuvalnyk` (the old folder is kept).
+
 ## Install (Windows)
 
-Run `installer_output\OHoLex_Setup_<version>.exe` (no admin rights needed).
-OHoLex lives in the system tray; right-click the icon for: open, "Відкрити в браузері"
+Run `installer_output\Planuvalnyk_Setup_<version>.exe` (no admin rights needed).
+Planuvalnyk lives in the system tray; right-click the icon for: open, "Відкрити в браузері"
 (open in your normal browser), "Відкривати окремим вікном" (app window vs browser tab), data folder,
 "Запускати з Windows" (autostart), restart server, quit.
 
-Your data (database, attachments, logs) is stored in `%APPDATA%\OHoLex`,
+Your data (database, attachments, logs) is stored in `%APPDATA%\Planuvalnyk`,
 separately from the program, so reinstalling or updating never touches it.
 
-Backups: once a day on start, the database and attachments are zipped into `%APPDATA%\OHoLex\backups`
+Backups: once a day on start, the database and attachments are zipped into `%APPDATA%\Planuvalnyk\backups`
 (the 14 newest are kept). Tray menu: "Зробити резервну копію" (now) and "Відновити з копії" (restore —
 the current state is backed up first, then reload the page).
 
@@ -59,12 +62,12 @@ Then open **http://localhost:8000** in your browser.
 ## Project structure
 
 ```
-oholex/
+planuvalnyk/
 ├── main.py              FastAPI backend
 ├── requirements.txt
 ├── start.bat / start.sh
 ├── data/
-│   └── oholex.db        SQLite database (auto-created)
+│   └── planuvalnyk.db        SQLite database (auto-created)
 ├── logs/
 │   └── server.log       Server logs
 ├── static/

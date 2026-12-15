@@ -1,5 +1,5 @@
 @echo off
-title OHoLex - by Oleksii Horbachevskyi
+title Planuvalnyk - by Oleksii Horbachevskyi
 chcp 65001 >nul
 cd /d "%~dp0"
 
@@ -18,7 +18,7 @@ if errorlevel 1 (
 start "" pythonw tray.py
 
 echo.
-echo   OHoLex is now running in the system tray.
+echo   Planuvalnyk is now running in the system tray.
 echo   Right-click the tray icon (near the clock) to quit.
 echo.
 timeout /t 3 /nobreak >nul

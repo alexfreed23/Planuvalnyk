@@ -26,10 +26,10 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
-    name="OHoLex",
+    name="Planuvalnyk",
     icon=os.path.join(S, "favicon.ico"),
     version=os.path.join(SPECPATH, "version_info.txt"),
     console=False,
     upx=False,
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="OHoLex", upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="Planuvalnyk", upx=False)

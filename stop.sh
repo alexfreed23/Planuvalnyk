@@ -1,19 +1,19 @@
 #!/bin/bash
-# Stops OHoLex if the tray icon is not available (headless Linux, etc.)
+# Stops Planuvalnyk if the tray icon is not available (headless Linux, etc.)
 cd "$(dirname "$0")"
 
-if [ -f .oholex.pid ]; then
-    PID=$(cat .oholex.pid)
+if [ -f .planuvalnyk.pid ]; then
+    PID=$(cat .planuvalnyk.pid)
     if kill -0 "$PID" 2>/dev/null; then
-        echo "Stopping OHoLex (PID $PID)..."
+        echo "Stopping Planuvalnyk (PID $PID)..."
         kill "$PID"
-        rm .oholex.pid
+        rm .planuvalnyk.pid
         echo "Stopped."
     else
         echo "Process $PID is not running."
-        rm .oholex.pid
+        rm .planuvalnyk.pid
     fi
 else
     # Fallback: kill any python running tray.py
-    pkill -f "tray.py" && echo "Stopped." || echo "OHoLex is not running."
+    pkill -f "tray.py" && echo "Stopped." || echo "Planuvalnyk is not running."
 fi

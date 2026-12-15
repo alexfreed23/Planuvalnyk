@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-OHoLex — запуск у треї.
+Planuvalnyk — запуск у треї.
 
     pythonw tray.py          сервер + іконка в треї + вікно програми
     pythonw tray.py --tray   лише сервер і трей, без вікна (так запускається з автозапуску)
 
-Друга копія не стартує: якщо OHoLex уже працює, просто відкривається його вікно.
+Друга копія не стартує: якщо Planuvalnyk уже працює, просто відкривається його вікно.
 """
 import io
 import json
@@ -181,7 +181,7 @@ def app_browser():
     return shutil.which("msedge") or shutil.which("chrome")
 
 
-# ── Налаштування: як відкривати OHoLex (окреме вікно чи вкладка браузера) ─────
+# ── Налаштування: як відкривати Planuvalnyk (окреме вікно чи вкладка браузера) ─────
 def load_settings() -> dict:
     try:
         return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
@@ -212,7 +212,7 @@ def open_in_browser(target_url=None):
 
 
 def open_window(target_url=None):
-    """Відкрити OHoLex так, як обрано в налаштуваннях."""
+    """Відкрити Planuvalnyk так, як обрано в налаштуваннях."""
     target_url = target_url or url()
     if not app_window_mode():
         open_in_browser(target_url)
@@ -267,7 +267,7 @@ def _restore_items():
     import backup
     items = []
     for b in backup.list_backups()[:7]:
-        items.append(pystray.MenuItem(b["name"][7:-4].replace("_", " "), _restore_action(b["name"])))
+        items.append(pystray.MenuItem(b["name"].split("_", 1)[1][:-4].replace("_", " "), _restore_action(b["name"])))
     return items or [pystray.MenuItem("Копій ще немає", None, enabled=False)]
 
 

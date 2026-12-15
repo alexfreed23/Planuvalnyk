@@ -12,9 +12,9 @@ if ! python3 -c "import fastapi, pystray, PIL" 2>/dev/null; then
 fi
 
 echo ""
-echo "  OHoLex is starting in the background."
+echo "  Planuvalnyk is starting in the background."
 echo "  Look for the tray icon."
 echo ""
 nohup python3 tray.py > /dev/null 2>&1 &
 disown
-echo "$!" > .oholex.pid
+echo "$!" > .planuvalnyk.pid

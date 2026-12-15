@@ -1,6 +1,6 @@
 # Tray Launcher – Installation
 
-Adds a system-tray icon so OHoLex runs in the background without an open terminal.
+Adds a system-tray icon so Planuvalnyk runs in the background without an open terminal.
 
 ## Files to copy into your project
 
@@ -28,28 +28,28 @@ Right-click the tray icon:
 
 | Action           | What it does                                    |
 | ---------------- | ----------------------------------------------- |
-| Open OHoLex      | Opens `http://localhost:8000` in your browser   |
+| Open Planuvalnyk      | Opens `http://localhost:8000` in your browser   |
 | Restart server   | Restarts uvicorn (useful after code changes)    |
 | Quit             | Stops server + hides tray icon                  |
 
-Double-clicking the tray icon is a shortcut for "Open OHoLex".
+Double-clicking the tray icon is a shortcut for "Open Planuvalnyk".
 
 ## Autostart on Windows boot
 
 1. `Win + R` → type `shell:startup` → Enter
 2. Right-click in the folder that opens → New → Shortcut
 3. Target: `C:\path\to\your\project\start.bat`
-4. Reboot — OHoLex launches automatically, silently, to the tray.
+4. Reboot — Planuvalnyk launches automatically, silently, to the tray.
 
 ## Autostart on macOS
 
-Create `~/Library/LaunchAgents/com.oholex.plist`:
+Create `~/Library/LaunchAgents/com.planuvalnyk.plist`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
-    <key>Label</key>              <string>com.oholex</string>
+    <key>Label</key>              <string>com.planuvalnyk</string>
     <key>ProgramArguments</key>   <array>
         <string>/absolute/path/to/start.sh</string>
     </array>
@@ -58,7 +58,7 @@ Create `~/Library/LaunchAgents/com.oholex.plist`:
 </plist>
 ```
 
-Then `launchctl load ~/Library/LaunchAgents/com.oholex.plist`.
+Then `launchctl load ~/Library/LaunchAgents/com.planuvalnyk.plist`.
 
 ## Troubleshooting
 
